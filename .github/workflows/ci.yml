@@ -7,6 +7,31 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7.0.1
+      # The macOS 26 SDK back-deploys AVAssetExportSession.export(to:as:isolation:).
+      # Xcode 16.4's SDK requires macOS 15 for the same API; our target is macOS 14.
+      - name: Select available Xcode 26.x
+        run: |
+          developer_dir="$(python3 - <<'PYTHON'
+          import re
+          from pathlib import Path
+
+          candidates = []
+          for app in Path("/Applications").glob("Xcode_26*.app"):
+              match = re.fullmatch(r"Xcode_(26(?:\.\d+)*)\.app", app.name)
+              developer = app / "Contents/Developer"
+              if match and developer.is_dir():
+                  version = tuple(int(part) for part in match.group(1).split("."))
+                  candidates.append((version, str(developer)))
+          if not candidates:
+              raise SystemExit("No stable Xcode 26.x installation found in /Applications")
+          print(max(candidates)[1])
+          PYTHON
+          )"
+          echo "Selected developer directory: $developer_dir"
+          sudo xcode-select --switch "$developer_dir"
+          xcodebuild -version
+          ./scripts/swift.sh --version
+          xcrun --show-sdk-version
       - name: Build and test
         run: ./scripts/swift.sh test
       - name: Build local app

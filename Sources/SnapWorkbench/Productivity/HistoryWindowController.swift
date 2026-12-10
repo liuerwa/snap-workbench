@@ -35,6 +35,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         window.title = "截图历史"
         window.minSize = NSSize(width: 700, height: 420)
         window.isReleasedWhenClosed = false
+        SnapTheme.configure(window)
         super.init(window: window)
         window.delegate = self
         buildContent(in: window)
@@ -70,6 +71,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         enabledButton.target = self
         enabledButton.action = #selector(toggleEnabled)
         enabledButton.toolTip = "默认关闭。关闭后停止记录，已有图片可继续查看或删除。"
+        enabledButton.contentTintColor = SnapTheme.accentNS
         deleteButton.target = self
         deleteButton.action = #selector(deleteSelected)
         clearButton.target = self
@@ -77,6 +79,9 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         openButton.target = self
         openButton.action = #selector(openSelected)
         openButton.keyEquivalent = "\r"
+        for button in [deleteButton, clearButton, openButton] { button.bezelStyle = .rounded }
+        openButton.bezelColor = SnapTheme.accentNS
+        let heading = SnapTheme.sectionTitle("截图历史", subtitle: "回看截图，继续创作。")
         let footer = NSStackView(views: [deleteButton, clearButton, NSView(), openButton])
         footer.spacing = 10
         footer.orientation = .horizontal
@@ -86,7 +91,8 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         column.resizingMask = .autoresizingMask
         tableView.addTableColumn(column)
         tableView.headerView = nil
-        tableView.rowHeight = 64
+        tableView.rowHeight = 72
+        tableView.intercellSpacing = NSSize(width: 0, height: 4)
         tableView.style = .sourceList
         tableView.allowsMultipleSelection = false
         tableView.dataSource = self
@@ -96,7 +102,9 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         let list = NSScrollView()
         list.documentView = tableView
         list.hasVerticalScroller = true
-        list.borderType = .bezelBorder
+        list.borderType = .noBorder
+        list.drawsBackground = false
+        tableView.backgroundColor = .clear
 
         preview.imageScaling = .scaleProportionallyUpOrDown
         preview.imageAlignment = .alignCenter
@@ -107,40 +115,70 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         previewLabel.alignment = .center
         previewLabel.textColor = .secondaryLabelColor
         previewLabel.lineBreakMode = .byTruncatingMiddle
+        previewLabel.font = .systemFont(ofSize: 11)
         statusLabel.textColor = .secondaryLabelColor
+        statusLabel.font = .systemFont(ofSize: 12)
+        statusLabel.maximumNumberOfLines = 2
+        statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.setContentCompressionResistancePriority(.required, for: .vertical)
-        let previewContainer = NSView()
+        let previewContainer = SnapPanelView()
+        let listContainer = SnapPanelView()
+        let listTitle = NSTextField(labelWithString: "历史图片")
+        let previewTitle = NSTextField(labelWithString: "图片预览")
+        for label in [listTitle, previewTitle] {
+            label.font = .systemFont(ofSize: 12, weight: .semibold)
+            label.textColor = .secondaryLabelColor
+        }
+        for view in [listTitle, list] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            listContainer.addSubview(view)
+        }
+        previewTitle.translatesAutoresizingMaskIntoConstraints = false
+        previewContainer.addSubview(previewTitle)
         for view in [preview, previewLabel] { view.translatesAutoresizingMaskIntoConstraints = false; previewContainer.addSubview(view) }
         NSLayoutConstraint.activate([
             preview.leadingAnchor.constraint(equalTo: previewContainer.leadingAnchor, constant: 12),
             preview.trailingAnchor.constraint(equalTo: previewContainer.trailingAnchor, constant: -12),
-            preview.topAnchor.constraint(equalTo: previewContainer.topAnchor, constant: 8),
+            previewTitle.leadingAnchor.constraint(equalTo: previewContainer.leadingAnchor, constant: 16),
+            previewTitle.topAnchor.constraint(equalTo: previewContainer.topAnchor, constant: 14),
+            previewTitle.trailingAnchor.constraint(lessThanOrEqualTo: previewContainer.trailingAnchor, constant: -16),
+            preview.topAnchor.constraint(equalTo: previewTitle.bottomAnchor, constant: 12),
             preview.bottomAnchor.constraint(equalTo: previewLabel.topAnchor, constant: -8),
             previewLabel.leadingAnchor.constraint(equalTo: previewContainer.leadingAnchor, constant: 8),
             previewLabel.trailingAnchor.constraint(equalTo: previewContainer.trailingAnchor, constant: -8),
             previewLabel.bottomAnchor.constraint(equalTo: previewContainer.bottomAnchor, constant: -10)
         ])
-        for view in [enabledButton, statusLabel, list, previewContainer, footer] {
+        for view in [heading, enabledButton, statusLabel, listContainer, previewContainer, footer] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
         NSLayoutConstraint.activate([
-            enabledButton.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
-            enabledButton.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
-            statusLabel.leadingAnchor.constraint(equalTo: enabledButton.leadingAnchor),
-            statusLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
-            statusLabel.topAnchor.constraint(equalTo: enabledButton.bottomAnchor, constant: 8),
-            list.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
-            list.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 12),
-            list.widthAnchor.constraint(equalToConstant: 280),
-            list.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -12),
-            previewContainer.leadingAnchor.constraint(equalTo: list.trailingAnchor, constant: 12),
-            previewContainer.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
-            previewContainer.topAnchor.constraint(equalTo: list.topAnchor),
-            previewContainer.bottomAnchor.constraint(equalTo: list.bottomAnchor),
-            footer.leadingAnchor.constraint(equalTo: list.leadingAnchor),
+            heading.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            heading.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
+            heading.trailingAnchor.constraint(lessThanOrEqualTo: enabledButton.leadingAnchor, constant: -16),
+            enabledButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            enabledButton.centerYAnchor.constraint(equalTo: heading.centerYAnchor),
+            statusLabel.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            statusLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            statusLabel.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 12),
+            listContainer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            listContainer.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 14),
+            listContainer.widthAnchor.constraint(equalToConstant: 280),
+            listContainer.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -14),
+            listTitle.leadingAnchor.constraint(equalTo: listContainer.leadingAnchor, constant: 16),
+            listTitle.topAnchor.constraint(equalTo: listContainer.topAnchor, constant: 14),
+            listTitle.trailingAnchor.constraint(lessThanOrEqualTo: listContainer.trailingAnchor, constant: -16),
+            list.leadingAnchor.constraint(equalTo: listContainer.leadingAnchor, constant: 6),
+            list.trailingAnchor.constraint(equalTo: listContainer.trailingAnchor, constant: -6),
+            list.topAnchor.constraint(equalTo: listTitle.bottomAnchor, constant: 10),
+            list.bottomAnchor.constraint(equalTo: listContainer.bottomAnchor, constant: -6),
+            previewContainer.leadingAnchor.constraint(equalTo: listContainer.trailingAnchor, constant: 14),
+            previewContainer.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            previewContainer.topAnchor.constraint(equalTo: listContainer.topAnchor),
+            previewContainer.bottomAnchor.constraint(equalTo: listContainer.bottomAnchor),
+            footer.leadingAnchor.constraint(equalTo: listContainer.leadingAnchor),
             footer.trailingAnchor.constraint(equalTo: previewContainer.trailingAnchor),
-            footer.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -14)
+            footer.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16)
         ])
     }
 
@@ -178,9 +216,10 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
             cell.identifier = identifier
             let image = NSImageView()
             image.imageScaling = .scaleProportionallyUpOrDown
-            let label = NSTextField(labelWithString: "")
+            let label = NSTextField(wrappingLabelWithString: "")
             label.font = .systemFont(ofSize: 12)
-            label.lineBreakMode = .byTruncatingTail
+            label.maximumNumberOfLines = 2
+            label.lineBreakMode = .byWordWrapping
             for view in [image, label] { view.translatesAutoresizingMaskIntoConstraints = false; cell.addSubview(view) }
             cell.imageView = image
             cell.textField = label

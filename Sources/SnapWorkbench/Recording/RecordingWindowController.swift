@@ -15,11 +15,12 @@ final class RecordingWindowController: NSWindowController, NSWindowDelegate {
     private let model = RecordingViewModel()
 
     init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 800),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 860),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
         window.title = "录屏与视频裁剪"
-        window.minSize = NSSize(width: 660, height: 700)
+        window.minSize = NSSize(width: 680, height: 720)
+        SnapTheme.configure(window)
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
@@ -396,22 +397,67 @@ private final class RecordingViewModel: ObservableObject {
 @MainActor
 private struct RecordingWorkbenchView: View {
     @ObservedObject var model: RecordingViewModel
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("录屏与视频裁剪").font(.title2.bold())
+        VStack(spacing: 0) {
+            VStack(spacing: 22) {
+                HStack(spacing: 14) {
+                    Image(systemName: "record.circle")
+                        .font(.system(size: 25, weight: .medium))
+                        .foregroundStyle(SnapTheme.accent)
+                        .frame(width: 52, height: 52)
+                        .background(SnapTheme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 13))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("录屏与视频裁剪").font(.system(size: 23, weight: .semibold))
+                        Text("录制屏幕内容，或精确裁剪本地视频。")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
                 Picker("功能", selection: $model.tab) {
                     Text("录制屏幕").tag(0)
                     Text("本地视频裁剪").tag(1)
-                }.pickerStyle(.segmented).disabled(model.isBusy)
-                if model.tab == 0 { recordingControls } else { trimmingControls }
-                Divider()
-                HStack {
-                    Circle().fill(model.phase == .recording ? Color.red : Color.secondary).frame(width: 8, height: 8)
-                    Text(model.status).font(.headline)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 360)
+                .disabled(model.isBusy)
+            }
+            .padding(.horizontal, 28)
+            .padding(.top, 24)
+            .padding(.bottom, 22)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if model.tab == 0 { recordingControls } else { trimmingControls }
+                    statusPanel
+                }
+                .frame(maxWidth: 780)
+                .frame(maxWidth: .infinity)
+                .padding(28)
+            }
+        }
+        .frame(minWidth: 640, minHeight: 660)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .tint(SnapTheme.accent)
+        .controlSize(.large)
+        .groupBoxStyle(SnapGroupBoxStyle())
+    }
+
+    private var statusPanel: some View {
+        GroupBox("状态与输出") {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(model.isError || model.phase == .recording ? Color.red : SnapTheme.accent)
+                        .frame(width: 8, height: 8)
+                    Text(model.status).font(.system(size: 13, weight: .semibold))
                     Spacer()
                     if model.phase == .recording || model.phase == .saving {
-                        Text(RecordingTime.label(model.elapsed)).monospacedDigit()
+                        Text(RecordingTime.label(model.elapsed))
+                            .font(.system(.body, design: .monospaced)).monospacedDigit()
                     }
                     if model.canCancel { Button("取消操作") { model.cancel() } }
                 }
@@ -423,52 +469,69 @@ private struct RecordingWorkbenchView: View {
                     .foregroundStyle(model.isError ? Color.red : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let output = model.lastOutput {
-                    HStack {
-                        Button("播放上次输出") { NSWorkspace.shared.open(output) }
-                        Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
+                    Divider()
+                    HStack(spacing: 12) {
+                        Button { NSWorkspace.shared.open(output) } label: {
+                            Label("播放上次输出", systemImage: "play.circle")
+                        }
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([output]) } label: {
+                            Label("在访达中显示", systemImage: "folder")
+                        }
+                        Spacer()
                     }
                 }
-            }.padding(22)
-        }.frame(minWidth: 620, minHeight: 650)
+            }
+        }
     }
 
     private var recordingControls: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Button("读取屏幕与窗口") { model.refresh() }.disabled(model.isBusy)
-                Text("首次使用需允许屏幕录制权限").font(.caption).foregroundStyle(.secondary)
-            }
+        VStack(alignment: .leading, spacing: 20) {
             GroupBox("录制内容") {
-                VStack(alignment: .leading, spacing: 12) {
-                    Picker("方式", selection: $model.options.source) {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("屏幕与窗口").font(.body.weight(.medium))
+                            Text("首次使用需允许屏幕录制权限")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("读取屏幕与窗口") { model.refresh() }
+                    }
+                    Divider()
+                    Picker("录制方式", selection: $model.options.source) {
                         ForEach(RecordingSource.allCases) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.segmented)
                     if model.options.source == .window {
                         Picker("目标窗口", selection: $model.options.windowID) {
                             Text("请选择窗口").tag(CGWindowID(0))
                             ForEach(model.windows, id: \.windowID) { Text(model.windowName($0)).tag($0.windowID) }
-                        }
+                        }.frame(maxWidth: .infinity)
                     } else {
                         Picker("目标屏幕", selection: $model.options.displayID) {
                             Text("请选择屏幕").tag(CGDirectDisplayID(0))
                             ForEach(model.displays, id: \.displayID) { Text(model.displayName($0)).tag($0.displayID) }
-                        }.onChange(of: model.options.displayID) { _, _ in model.options.region = nil }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .onChange(of: model.options.displayID) { _, _ in model.options.region = nil }
                     }
                     if model.options.source == .region {
-                        HStack {
+                        HStack(spacing: 12) {
                             Button("拖拽框选区域…") { model.selectRegion() }.disabled(model.options.displayID == 0)
+                            Spacer()
                             if let rect = model.options.region {
                                 Text("\(Int(rect.width)) × \(Int(rect.height)) 点").monospacedDigit()
                             } else { Text("尚未选择区域").foregroundStyle(.secondary) }
                         }
                         Text("在所选屏幕拖拽框选，松开确认，Esc 取消。区域限制在一块屏幕内。")
                             .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                }.padding(8)
+                }
             }.disabled(model.isBusy)
+
             GroupBox("画面与声音") {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 24) {
                         Picker("帧率", selection: $model.options.fps) {
                             ForEach([15, 24, 30, 60], id: \.self) { Text("\($0) FPS").tag($0) }
                         }
@@ -476,58 +539,111 @@ private struct RecordingWorkbenchView: View {
                             ForEach(RecordingQuality.allCases) { Text($0.rawValue).tag($0) }
                         }
                     }
+                    Divider()
                     Toggle("显示鼠标光标", isOn: $model.options.showsCursor)
                     Toggle("录制系统音频", isOn: $model.options.systemAudio)
                     Toggle("录制麦克风（需单独授权）", isOn: $model.options.microphone)
                     Text("默认音频关闭。本应用的画面与声音会被排除。质量对应最长边上限 1280 / 1920 / 3840 像素，保存为 H.264 MOV。")
                         .font(.caption).foregroundStyle(.secondary)
-                }.padding(8)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .toggleStyle(.switch)
             }.disabled(model.isBusy)
-            HStack {
-                Button("开始录制") { model.start() }.buttonStyle(.borderedProminent).disabled(!model.canStart)
-                Button("停止并保存") { model.stop() }.disabled(model.phase != .recording)
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    Spacer()
+                    Button("停止并保存") { model.stop() }.disabled(model.phase != .recording)
+                    Button { model.start() } label: {
+                        Label("开始录制", systemImage: "record.circle")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!model.canStart)
+                }
+                Text("每次录制均需手动开始。关闭窗口会停止并保存；开始前取消则不会采集。")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Text("每次录制均需手动开始。关闭窗口会停止并保存；开始前取消则不会采集。")
-                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
     private var trimmingControls: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Button("选择本地视频…") { model.chooseVideo() }.disabled(model.isBusy)
-            if let url = model.trimURL {
-                Text(url.lastPathComponent).font(.headline).textSelection(.enabled)
-                if let player = model.player { RecordingPlayerView(player: player).frame(height: 230) }
-                Text("总时长：\(RecordingTime.label(model.trimDuration))（\(model.trimDuration, specifier: "%.3f") 秒）")
+        VStack(alignment: .leading, spacing: 20) {
+            GroupBox("本地视频") {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 16) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(model.trimURL?.lastPathComponent ?? "选择要裁剪的视频")
+                                .font(.body.weight(.medium)).textSelection(.enabled)
+                                .lineLimit(2).truncationMode(.middle)
+                            if model.trimURL != nil {
+                                Text("总时长：\(RecordingTime.label(model.trimDuration))（\(model.trimDuration, specifier: "%.3f") 秒）")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            } else {
+                                Text("支持 MOV、MP4 等本机可解码视频")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Button("选择本地视频…") { model.chooseVideo() }.disabled(model.isBusy)
+                    }
+                    if model.trimURL != nil {
+                        if let player = model.player {
+                            RecordingPlayerView(player: player)
+                                .frame(height: 230)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
+                    } else {
+                        Divider()
+                        VStack(spacing: 12) {
+                            Image(systemName: "film")
+                                .font(.system(size: 34, weight: .light))
+                                .foregroundStyle(SnapTheme.accent)
+                            Text("载入视频后即可预览和裁剪")
+                                .font(.body.weight(.medium))
+                            Text("设置起止时间，精确导出所需片段。")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 180)
+                    }
+                }
+            }
+            if model.trimURL != nil {
                 GroupBox("裁剪时间") {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 18) {
                         timeControl("起点", text: $model.trimStart)
+                        Divider()
                         timeControl("终点", text: $model.trimEnd)
                         Text("支持秒数、分:秒、时:分:秒，可输入小数。导出会重新编码以精确裁剪，原视频保留。")
                             .font(.caption).foregroundStyle(.secondary)
-                        HStack {
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 12) {
+                            Spacer()
                             Button("预览起点") { model.seekToStart() }
                             Button("导出裁剪视频…") { model.exportTrim() }.buttonStyle(.borderedProminent)
                         }
-                    }.padding(8)
+                    }
                 }.disabled(model.isBusy)
-            } else {
-                Text("选择 MOV、MP4 等本机可解码视频，可先预览再选择起止时间。")
-                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 200)
             }
         }
     }
 
     private func timeControl(_ title: String, text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(title).frame(width: 36)
-                TextField("秒数或时:分:秒", text: text).textFieldStyle(.roundedBorder)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 16) {
+                Text(title).font(.body.weight(.medium))
+                Spacer()
+                TextField("秒数或时:分:秒", text: text)
+                    .textFieldStyle(.roundedBorder)
+                    .monospacedDigit()
+                    .frame(width: 210)
+                    .accessibilityLabel(title)
             }
             if model.trimDuration > 0 {
                 Slider(value: Binding(get: {
                     min(model.trimDuration, max(0, RecordingTrimRange.parse(text.wrappedValue) ?? 0))
                 }, set: { text.wrappedValue = String(format: "%.6f", $0) }), in: 0...model.trimDuration)
+                    .accessibilityLabel(title)
             }
         }
     }

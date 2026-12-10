@@ -13,10 +13,11 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var sampler: NSColorSampler?
     private var shortcutsObserver: NSObjectProtocol?
     private var windowObserver: NSObjectProtocol?
-    private var welcome: WelcomeWindowController?
+    private var workbench: WorkbenchWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        SnapTheme.applyAppearance()
         setupMainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "SnapWorkbench")
@@ -63,7 +64,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.target = self; item.representedObject = action.rawValue; toolsMenu.addItem(item)
         }
         toolsMenu.addItem(.separator())
-        for (title, action) in [("打开图片…", #selector(openImage)), ("编辑剪贴板图片", #selector(openClipboard)), ("图片手动拼接…", #selector(manualStitch)), ("截图历史…", #selector(showHistory)), ("恢复全部贴图交互", #selector(unlockPins)), ("关闭全部贴图", #selector(closePins)), ("使用说明…", #selector(showWelcome))] {
+        for (title, action) in [("打开图片…", #selector(openImage)), ("编辑剪贴板图片", #selector(openClipboard)), ("图片手动拼接…", #selector(manualStitch)), ("截图历史…", #selector(showHistory)), ("恢复全部贴图交互", #selector(unlockPins)), ("关闭全部贴图", #selector(closePins)), ("打开工作台…", #selector(showWelcome)), ("使用指南…", #selector(showGuide))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; toolsMenu.addItem(item)
         }
         tools.submenu = toolsMenu; root.addItem(tools)
@@ -77,7 +78,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.target = self; item.representedObject = action.rawValue; menu.addItem(item)
         }
         menu.addItem(.separator())
-        for (title, action) in [("打开图片…", #selector(openImage)), ("编辑剪贴板图片", #selector(openClipboard)), ("截图历史…", #selector(showHistory)), ("图片手动拼接…", #selector(manualStitch)), ("恢复全部贴图交互", #selector(unlockPins)), ("关闭全部贴图", #selector(closePins)), ("设置…", #selector(showSettings)), ("使用说明…", #selector(showWelcome)), ("关于 SnapWorkbench", #selector(showAbout))] {
+        for (title, action) in [("打开图片…", #selector(openImage)), ("编辑剪贴板图片", #selector(openClipboard)), ("截图历史…", #selector(showHistory)), ("图片手动拼接…", #selector(manualStitch)), ("恢复全部贴图交互", #selector(unlockPins)), ("关闭全部贴图", #selector(closePins)), ("设置…", #selector(showSettings)), ("打开工作台…", #selector(showWelcome)), ("使用指南…", #selector(showGuide)), ("关于 SnapWorkbench", #selector(showAbout))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
         }
         menu.addItem(.separator()); menu.addItem(withTitle: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -156,13 +157,49 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openClipboard() { if let image = NSImage(pasteboard: .general) { openEditor(image) } else { showError(AppError.message("剪贴板中没有图片。")) } }
     @objc private func manualStitch() { present(ScrollingCaptureWindowController { [weak self] image in self?.received(image) }) }
     @objc private func showHistory() { present(HistoryWindowController { [weak self] image in self?.openEditor(image) }) }
-    @objc private func showSettings() { present(SettingsWindowController()) }
+    @objc private func showSettings() { showWorkbench(section: .general) }
     @objc private func unlockPins() { PinManager.shared.unlockAll() }
     @objc private func closePins() { PinManager.shared.closeAll() }
-    @objc private func showWelcome() {
-        if let welcome { welcome.showWindow(nil); NSApp.activate(ignoringOtherApps: true); return }
-        let controller = WelcomeWindowController(onAction: { [weak self] action in self?.perform(action) }, onOpen: { [weak self] in self?.openImage() }, onSettings: { [weak self] in self?.showSettings() })
-        welcome = controller; controller.showWindow(nil); NSApp.activate(ignoringOtherApps: true)
+    @objc private func showWelcome() { showWorkbench(section: .capture) }
+    @objc private func showGuide() { showWorkbench(section: .guide) }
+    private func showWorkbench(section: WorkbenchSection) {
+        if workbench == nil {
+            workbench = WorkbenchWindowController { [weak self] command in self?.handleWorkbench(command) }
+        }
+        workbench?.select(section)
+        workbench?.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        workbench?.window?.makeKeyAndOrderFront(nil)
+    }
+    private func handleWorkbench(_ command: WorkbenchCommand) {
+        switch command {
+        case .shortcut(let action): perform(action)
+        case .openImage: openImage()
+        case .clipboard: openClipboard()
+        case .sample: openEditor(Self.demoImage())
+        case .stitch: manualStitch()
+        case .history: showHistory()
+        case .unlockPins: unlockPins()
+        case .closePins: closePins()
+        case .pinClipboard:
+            if let image = NSImage(pasteboard: .general) { PinManager.shared.pin(image) }
+            else { showError(AppError.message("剪贴板中没有图片。")) }
+        case .ocrClipboard:
+            if let image = NSImage(pasteboard: .general) { recognize(image) }
+            else { showError(AppError.message("剪贴板中没有图片。")) }
+        case .ocrImage:
+            let panel = NSOpenPanel(); panel.allowedContentTypes = [.image]
+            if panel.runModal() == .OK, let url = panel.url {
+                if let image = NSImage(contentsOf: url) { recognize(image) }
+                else { showError(AppError.message("无法读取图片：\(url.lastPathComponent)")) }
+            }
+        }
+    }
+    private func recognize(_ image: NSImage) {
+        Task {
+            do { let text = try await OCRService.recognize(image: image); present(OCRResultWindowController(text: text)) }
+            catch { showError(error) }
+        }
     }
     @objc private func showAbout() { NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "SnapWorkbench", .applicationVersion: "0.1.0", .credits: NSAttributedString(string: "原生截图 · 标注 · 贴图 · OCR · 长截图 · 录屏\n本地处理，无云服务。")]); NSApp.activate(ignoringOtherApps: true) }
     static func demoImage() -> NSImage {

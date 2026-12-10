@@ -12,6 +12,7 @@ final class OCRResultWindowController: NSWindowController, NSTextViewDelegate {
         window.title = "文字识别结果"
         window.minSize = NSSize(width: 420, height: 280)
         window.isReleasedWhenClosed = false
+        SnapTheme.configure(window)
         super.init(window: window)
         buildContent(in: window, text: text)
         window.center()
@@ -22,7 +23,12 @@ final class OCRResultWindowController: NSWindowController, NSTextViewDelegate {
     private func buildContent(in window: NSWindow, text: String) {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
+        scroll.borderType = .noBorder
+        scroll.wantsLayer = true
+        scroll.layer?.cornerRadius = 14
+        scroll.layer?.borderWidth = 1
+        scroll.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+        scroll.layer?.masksToBounds = true
         textView.isRichText = false
         textView.isEditable = true
         textView.isSelectable = true
@@ -31,7 +37,9 @@ final class OCRResultWindowController: NSWindowController, NSTextViewDelegate {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.font = .systemFont(ofSize: 15)
-        textView.textContainerInset = NSSize(width: 12, height: 12)
+        textView.backgroundColor = .textBackgroundColor
+        textView.insertionPointColor = SnapTheme.accentNS
+        textView.textContainerInset = NSSize(width: 16, height: 14)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
@@ -42,21 +50,38 @@ final class OCRResultWindowController: NSWindowController, NSTextViewDelegate {
         scroll.documentView = textView
         let copy = NSButton(title: "复制全文", target: self, action: #selector(copyText))
         let save = NSButton(title: "保存文本…", target: self, action: #selector(saveText))
-        let buttons = NSStackView(views: [statusLabel, NSView(), copy, save])
+        copy.bezelStyle = .rounded
+        copy.bezelColor = SnapTheme.accentNS
+        save.bezelStyle = .rounded
+        let buttons = NSStackView(views: [NSView(), save, copy])
         buttons.orientation = .horizontal
         buttons.spacing = 10
         statusLabel.textColor = .secondaryLabelColor
+        statusLabel.font = .systemFont(ofSize: 11)
+        statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let heading = SnapTheme.sectionTitle("文字识别结果", subtitle: "提取的文字可直接编辑、复制或保存。")
         let content = NSView()
         window.contentView = content
-        for view in [scroll, buttons] { view.translatesAutoresizingMaskIntoConstraints = false; content.addSubview(view) }
+        for view in [heading, scroll, statusLabel, buttons] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
         NSLayoutConstraint.activate([
-            scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
-            scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
-            scroll.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
-            scroll.bottomAnchor.constraint(equalTo: buttons.topAnchor, constant: -12),
+            heading.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            heading.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -20),
+            heading.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            scroll.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 12),
+            scroll.bottomAnchor.constraint(equalTo: statusLabel.topAnchor, constant: -10),
+            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            statusLabel.leadingAnchor.constraint(equalTo: scroll.leadingAnchor, constant: 2),
+            statusLabel.trailingAnchor.constraint(equalTo: scroll.trailingAnchor, constant: -2),
+            buttons.topAnchor.constraint(equalTo: statusLabel.bottomAnchor, constant: 4),
             buttons.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
             buttons.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
-            buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -14)
+            buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12)
         ])
         updateStatus()
     }

@@ -212,10 +212,12 @@ struct EditorTests {
         var style = AnnotationStyle()
         style.color = .black
         canvas.document.add(Annotation(tool: .redact, start: CGPoint(x: 5, y: 5), end: CGPoint(x: 15, y: 15), style: style))
-        let buttons = content.subviews.compactMap { $0 as? NSStackView }
-            .flatMap { $0.arrangedSubviews.compactMap { $0 as? NSButton } }
-        for title in ["复制 ⌘C", "保存 ⌘S", "贴图", "识别文字"] {
-            let button = try #require(buttons.first { $0.title == title })
+        func descendants(_ view: NSView) -> [NSView] {
+            view.subviews.flatMap { [$0] + descendants($0) }
+        }
+        let buttons = descendants(content).compactMap { $0 as? NSButton }
+        for action in ["copy", "save", "pin", "ocr"] {
+            let button = try #require(buttons.first { $0.identifier?.rawValue == "editor.\(action)" })
             button.performClick(nil)
         }
         #expect(received == ["copy", "save", "pin", "ocr"])
