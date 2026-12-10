@@ -16,6 +16,7 @@ private struct WelcomeView: View {
     let onAction: (ShortcutAction) -> Void
     let onOpen: () -> Void
     let onSettings: () -> Void
+    @State private var shortcutRevision = UUID()
     private let symbols = ["viewfinder", "macwindow", "display", "rectangle.portrait.on.rectangle.portrait", "record.circle", "eyedropper"]
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -41,5 +42,7 @@ private struct WelcomeView: View {
             Label("应用常驻菜单栏，关闭此窗口后仍可使用快捷键。", systemImage: "menubar.rectangle").font(.caption).foregroundStyle(.secondary)
             Label("首次截图需在系统设置中允许屏幕录制权限。", systemImage: "lock.shield").font(.caption).foregroundStyle(.secondary)
         }.padding(30).frame(width: 660, height: 560)
+        .id(shortcutRevision)
+        .onReceive(NotificationCenter.default.publisher(for: .shortcutsChanged)) { _ in shortcutRevision = UUID() }
     }
 }
