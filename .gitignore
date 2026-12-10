@@ -1,0 +1,10 @@
+.build/
+.build-cache/
+DerivedData/
+build/
+dist/
+.DS_Store
+*.xcuserstate
+.env
+*.p12
+*.mobileprovision
