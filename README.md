@@ -1,8 +1,16 @@
 # SnapWorkbench
 
-原生 macOS 截图、标注、贴图、OCR、长截图和录屏工具。Swift + AppKit + SwiftUI；图片与音视频在本机处理，无第三方运行时依赖或云服务。
+原生 macOS 截图、标注、贴图、OCR、长截图和录屏工具。Swift + AppKit + SwiftUI；图片与音视频在本机处理，集成 Sparkle 更新框架；截图与录制不使用云服务。
 
-运行最低 macOS 14；构建需要 Swift 6 工具链和 macOS 26 SDK（例如 Xcode 26.x）。本轮交付源码和可本地运行的应用，不制作 DMG，也不做分发公证。
+运行最低 macOS 14；构建需要 Swift 6 工具链和 macOS 26 SDK（例如 Xcode 26.x）。提供通用 macOS DMG/ZIP 和应用内签名更新；目前为测试分发，尚未配置 Developer ID 与 Apple 公证。
+
+## 下载与自动更新
+
+安装包见 [公开下载页](https://github.com/liuerwa/snap-workbench-releases/releases/latest)，可以直接分享给没有源码仓库权限的人。源码继续保留私有。
+
+`0.2.0` 开始支持 Sparkle 自动检查、签名下载和安装重启；应用菜单、菜单栏及“通用设置 → 版本与更新”提供入口。此前的开发版需手动安装一次。新版本使用 `./scripts/release.sh X.Y.Z` 发布，标签触发构建与 GitHub Release，具体流程见 [发布说明](docs/RELEASING.md)。
+
+当前测试包未通过 Apple 公证，首次运行可能受到系统拦截；更新签名验证与 Apple 公证是两件不同的事。
 
 ## 本地运行
 
@@ -23,6 +31,7 @@
 ```sh
 ./scripts/build-app.sh
 ./scripts/build-app.sh --release
+./scripts/build-app.sh --release --universal
 ```
 
 产物为 `build/SnapWorkbench.app`，使用本地 ad-hoc 签名。重新构建后如旧进程仍在运行，请从应用菜单退出，再打开新构建。此目录不上传 GitHub。第一次截图或录屏，需要在“系统设置 → 隐私与安全性 → 屏幕与系统音频录制”允许 SnapWorkbench；需要麦克风时再单独授权。修改构建签名后，系统可能要求重新授权。

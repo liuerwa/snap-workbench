@@ -95,6 +95,7 @@ private struct SidebarMaterial: NSViewRepresentable {
 
 private struct WorkbenchView: View {
     @ObservedObject var navigation: WorkbenchNavigation
+    @ObservedObject private var updates = AppUpdates.shared
     let onCommand: (WorkbenchCommand) -> Void
     @AppStorage("captureCursor") private var captureCursor = false
     @AppStorage("copyAfterCapture") private var copyAfterCapture = false
@@ -144,7 +145,7 @@ private struct WorkbenchView: View {
                 }.frame(width: 60, height: 60).shadow(color: .teal.opacity(0.15), radius: 10, y: 5)
                 Text("SnapWorkbench").font(.system(size: 19, weight: .semibold))
                 HStack(spacing: 7) {
-                    Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0")
+                    Text(AppUpdates.versionLabel)
                     Text("本地工作台").foregroundStyle(.tertiary)
                 }.font(.system(size: 11)).foregroundStyle(.secondary)
             }.padding(.horizontal, 24).padding(.top, 44).padding(.bottom, 22)
@@ -384,6 +385,18 @@ private struct WorkbenchView: View {
                         catch { startupError = error.localizedDescription; loginEnabled = SMAppService.mainApp.status == .enabled }
                     }
                 if !startupError.isEmpty { Text(startupError).font(.caption).foregroundStyle(.red) }
+            }
+            GroupBox("版本与更新") {
+                settingsRow("SnapWorkbench \(AppUpdates.versionLabel)", detail: "从公开发布渠道获取更新，下载后校验签名。") {
+                    Button("检查更新…") { updates.checkForUpdates() }.disabled(!updates.canCheckForUpdates)
+                }
+                Divider()
+                settingsRow("自动检查新版本", detail: "定期检查；安装更新需要重启应用。") {
+                    Toggle("自动检查新版本", isOn: Binding(get: { updates.automaticallyChecksForUpdates }, set: { updates.setAutomaticChecks($0) }))
+                        .labelsHidden().toggleStyle(.switch)
+                }
+                if !updates.statusMessage.isEmpty { Text(updates.statusMessage).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                Button("打开下载与发布说明…") { updates.openDownloads() }
             }
             GroupBox("系统权限") {
                 Text("截图和录屏需要屏幕录制权限。录制麦克风时需要麦克风权限；识别本地图片不需要屏幕权限。")

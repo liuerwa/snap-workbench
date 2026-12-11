@@ -18,6 +18,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         SnapTheme.applyAppearance()
+        AppUpdates.shared.start()
         setupMainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "viewfinder", accessibilityDescription: "SnapWorkbench")
@@ -52,6 +53,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let app = NSMenuItem(); let appMenu = NSMenu()
         appMenu.addItem(withTitle: "关于 SnapWorkbench", action: #selector(showAbout), keyEquivalent: "")
         appMenu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
+        let updateItem = NSMenuItem(title: "检查更新…", action: #selector(AppUpdates.checkForUpdates(_:)), keyEquivalent: "")
+        updateItem.target = AppUpdates.shared; appMenu.addItem(updateItem)
         appMenu.addItem(.separator()); appMenu.addItem(withTitle: "退出 SnapWorkbench", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         app.submenu = appMenu; root.addItem(app)
         let edit = NSMenuItem(); let editMenu = NSMenu(title: "编辑")
@@ -81,6 +84,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for (title, action) in [("打开图片…", #selector(openImage)), ("编辑剪贴板图片", #selector(openClipboard)), ("截图历史…", #selector(showHistory)), ("图片手动拼接…", #selector(manualStitch)), ("恢复全部贴图交互", #selector(unlockPins)), ("关闭全部贴图", #selector(closePins)), ("设置…", #selector(showSettings)), ("打开工作台…", #selector(showWelcome)), ("使用指南…", #selector(showGuide)), ("关于 SnapWorkbench", #selector(showAbout))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
         }
+        let updateItem = NSMenuItem(title: "检查更新…", action: #selector(AppUpdates.checkForUpdates(_:)), keyEquivalent: "")
+        updateItem.target = AppUpdates.shared; menu.addItem(updateItem)
         menu.addItem(.separator()); menu.addItem(withTitle: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return menu
     }
@@ -201,7 +206,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSMenuDelegate {
             catch { showError(error) }
         }
     }
-    @objc private func showAbout() { NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "SnapWorkbench", .applicationVersion: "0.1.0", .credits: NSAttributedString(string: "原生截图 · 标注 · 贴图 · OCR · 长截图 · 录屏\n本地处理，无云服务。")]); NSApp.activate(ignoringOtherApps: true) }
+    @objc private func showAbout() { NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "SnapWorkbench", .applicationVersion: AppUpdates.versionLabel, .credits: NSAttributedString(string: "原生截图 · 标注 · 贴图 · OCR · 长截图 · 录屏\n本地处理，无云服务。")]); NSApp.activate(ignoringOtherApps: true) }
     static func demoImage() -> NSImage {
         let image = NSImage(size: NSSize(width: 960, height: 600)); image.lockFocus()
         NSColor(calibratedRed: 0.06, green: 0.09, blue: 0.17, alpha: 1).setFill(); NSRect(x: 0, y: 0, width: 960, height: 600).fill()

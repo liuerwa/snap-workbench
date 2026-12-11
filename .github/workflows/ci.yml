@@ -34,5 +34,11 @@ jobs:
           xcrun --show-sdk-version
       - name: Build and test
         run: ./scripts/swift.sh test
+      - name: Test release signing and tamper rejection
+        run: |
+          ./scripts/prepare-sparkle-tools.sh
+          python3 scripts/test-release.py --sign-tool "$PWD/.build-cache/SparkleTools/bin/sign_update"
       - name: Build local app
-        run: ./scripts/build-app.sh --release
+        run: |
+          ./scripts/build-app.sh --release
+          build/SnapWorkbench.app/Contents/MacOS/SnapWorkbench --verify-update-setup

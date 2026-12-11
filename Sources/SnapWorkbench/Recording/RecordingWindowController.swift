@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
 final class RecordingWindowController: NSWindowController, NSWindowDelegate {
     private static var openControllers: [UUID: RecordingWindowController] = [:]
     private static var isTerminating = false
+    static var hasBusyOperations: Bool { openControllers.values.contains { $0.model.isBusy } }
     private let identifier = UUID()
     private let model = RecordingViewModel()
 
