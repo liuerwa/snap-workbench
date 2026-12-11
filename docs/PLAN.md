@@ -2,13 +2,13 @@
 
 ## 当前发布架构（2026-12-11）
 
-唯一活跃仓库为公开的 `liuerwa/snap-workbench`，统一维护源码、GitHub Releases DMG/ZIP 与 Sparkle feed。以下是已授权的目标架构，迁移版本 `v0.2.2 / build 4` 尚在计划中；历史 `v0.2.0` 的标签与资源保持不可变。
+唯一活跃仓库为公开的 `liuerwa/snap-workbench`，统一维护源码、GitHub Releases DMG/ZIP 与 Sparkle feed。以下架构已完成，迁移版本 `v0.2.2 / build 4` 已公开发布；历史 `v0.2.0` 的标签与资源保持不可变。
 
 - 固定下载入口：`https://github.com/liuerwa/snap-workbench/releases/latest`。
 - 更新源：`https://github.com/liuerwa/snap-workbench/releases/latest/download/appcast.xml`；迁移版本内嵌此地址，保留 bundle ID 与原 Sparkle 公钥。
 - 发布入口保留 `./scripts/release.sh X.Y.Z`；单个源码工作流由 `vX.Y.Z` 标签触发，测试、构建 universal、签名并直接发布到同仓库，使用自身 `github.token`，唯一发布 secret 为 `SPARKLE_PRIVATE_KEY`。
-- 移除跨仓库 relay、`RELEASE_DEPLOY_KEY` 与旧部署公钥。旧 `liuerwa/snap-workbench-releases` 仅新增一次性的签名 `v0.2.2` 兼容 feed，指向主仓库同版本 ZIP；已安装的 `0.2.0` 升级一次后改用新源。兼容路径实测通过后归档旧仓库，保留入口，不再开发或常规分发。
-- 迁移验收包括公开下载、签名与包内容检查，以及实际 `0.2.0` → `0.2.2` 的原生 Sparkle 安装重启和新源检查。仍采用 ad-hoc 签名，尚未配置 Developer ID 与 Apple 公证。
+- 移除跨仓库 relay、`RELEASE_DEPLOY_KEY` 与旧部署公钥。旧 `liuerwa/snap-workbench-releases` 仅新增一次性的签名 `v0.2.2` 兼容 feed，指向主仓库同版本 ZIP；已安装的 `0.2.0` 升级一次后改用新源。兼容 feed、签名与包配置校验通过后已归档旧仓库，保留入口，不再开发或常规分发。
+- 已完成公开下载、签名、包内容与新源检查；实际 `0.2.0` → `0.2.2` 的原生 Sparkle 安装重启待人工验收。仍采用 ad-hoc 签名，尚未配置 Developer ID 与 Apple 公证。
 
 维护流程见 [RELEASING.md](RELEASING.md) 和 [RELEASE_PIPELINE.md](RELEASE_PIPELINE.md)，实测状态见 [VERIFICATION.md](VERIFICATION.md)。
 

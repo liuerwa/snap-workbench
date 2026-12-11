@@ -51,6 +51,6 @@ ZIP 是 Sparkle 更新包。appcast 中的版本/build、ZIP 长度及 Ed25519 �
 
 ## 交付检查
 
-迁移完成的依据是主仓库公开、同仓库标签发布成功、五个资源可公开下载、新 feed 与内嵌地址一致，以及旧入口兼容 feed 的版本、签名和下载指向验证通过。脚本、工作流和应用配置需要配合此架构迁移；本说明不作为这些改动或检查已经完成的证据。实际验证记录见 [VERIFICATION.md](VERIFICATION.md)。
+迁移完成的依据是主仓库公开、同仓库标签发布成功、五个资源可公开下载、新 feed 与内嵌地址一致，以及旧入口兼容 feed 的版本、签名和下载指向验证通过。当前单仓库流程已在 `v0.2.2` 成功执行，旧仓库已发布兼容 feed 并归档。实际验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 当前仍采用 ad-hoc 签名，尚无 Developer ID 签名或 Apple 公证；Sparkle 签名不消除首次启动的 Gatekeeper 限制。安装、版本命令与维护说明见 [RELEASING.md](RELEASING.md)。

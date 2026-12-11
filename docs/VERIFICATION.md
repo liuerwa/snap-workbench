@@ -1,6 +1,6 @@
 # SnapWorkbench 验证清单
 
-基于 2026-12-10 的实现及 [开发计划](PLAN.md)。本机为 Apple Silicon、macOS 26.6.2、Swift 6.3.3。结果区分自动化、已执行的界面操作和待系统授权的采集。
+基于截至 2026-12-11 的实现及 [开发计划](PLAN.md)。本机为 Apple Silicon、macOS 26.6.2、Swift 6.3.3。结果区分自动化、已执行的界面操作和待系统授权的采集。
 
 ## 已执行结果
 
@@ -91,7 +91,7 @@
 
 - GitHub 旧工作流曾在默认 Xcode 16.4 下因视频异步导出接口的 SDK 可用性声明而编译失败。工作流已改为选择 runner 中最高稳定版 Xcode 26.x；远程结果以最新提交对应运行状态为准，不能用本地通过代替。
 
-## 0.2.0 更新与发布验证（2026-12-11）
+## 历史：0.2.0 更新与发布验证（2026-12-11）
 
 - 接入 Sparkle 后，67 项 Swift 测试仍全部通过。
 - 5 项真实签名测试通过：签名源/归档、字节篡改拒绝、公钥不匹配拒绝、版本与文件名不一致拒绝、已签名元数据不可覆盖。
@@ -100,7 +100,7 @@
 - 实际运行打包应用的 `--verify-update-setup` 返回 0，Sparkle 初始化、框架加载和固定 HTTPS 更新源配置通过。
 - 私有源码与公开下载仓库分别使用自己的发布工作流；实际远程发布结果以对应标签的 Actions 与 Releases 为准。本地通过不替代远程发布成功。
 - `v0.2.0` 标签对应的远程 CI（`48699583360`、`48699583962`）通过；发布任务完成两种架构构建、打包、真实签名测试及私有草稿归档。
-- 公开发布工作流 `48700945792` 成功，`https://github.com/liuerwa/snap-workbench-releases/releases/tag/v0.2.0` 已标为 Latest，包含 DMG、ZIP、appcast、版本清单和校验文件。首次发布修复了 Git 标签尚未建立时按标签查询草稿返回 404 的问题；现在从已认证的发布列表取得草稿 ID，四项回归检查通过。
+- 公开发布工作流 `48700945792` 成功，`https://github.com/liuerwa/snap-workbench-releases/releases/tag/v0.2.0` 当时标为 Latest，包含 DMG、ZIP、appcast、版本清单和校验文件。首次发布修复了 Git 标签尚未建立时按标签查询草稿返回 404 的问题；现在从已认证的发布列表取得草稿 ID，四项回归检查通过。
 - 未登录 GitHub，实际下载公开发布的全部五个文件并核对 GitHub 资产摘要及 SHA256SUMS；公开文件与私有构建产物匹配，固定 latest 更新源也能访问。公开仓库的临时中转分支已清理，只保留 main；正式标签仅指向分发说明和工作流。
 - 下载后的 ZIP 和 appcast 均通过真实 Sparkle 签名校验；下载后的 DMG 再次挂载、核对应用及 Applications 链接，ZIP/DMG 中的签名、权限、符号链接和两种架构一致；下载应用的 `--verify-update-setup` 返回 0。
 - 未执行真实跨版本替换重启、Intel 设备运行或 Apple 公证。没有 Developer ID 身份，当前产物仅 ad-hoc 测试签名；用户首次安装仍需按系统安全提示处理。
@@ -110,8 +110,15 @@
 ## 单一公开仓库迁移（2026-12-11）
 
 - 用户授权将 `liuerwa/snap-workbench` 改为公开，并将源码、安装包与更新源统一到该仓库。已实际修改可见性；旧 v0.2.0 DMG 的主仓库地址匿名 HEAD 返回 200。
-- v0.2.2 / build 4 将内嵌主仓库的固定更新源，bundle ID 与 Sparkle 公钥保持不变。本地通用 Release 构建及 `--verify-update-setup` 通过。
+- v0.2.2 / build 4 已内嵌主仓库的固定更新源，bundle ID 与 Sparkle 公钥保持不变。本地通用 Release 构建及 `--verify-update-setup` 通过。
 - 67 项 Swift 测试、5 项真实签名测试及 15 项同仓库发布回归检查通过。回归覆盖未建标签草稿、分页、重复草稿、旧 manifest 迁移/防回退、文件集合、篡改拒绝及已发布资源不可覆盖。
 - 移除跨仓库 relay 与 publisher 模板；同一个标签工作流直接发布主仓库 Release。部署密钥和对应 Actions secret 已撤销，发布仅保留 SPARKLE_PRIVATE_KEY。
 - 真实跨版本替换重启与 Intel 设备运行仍待人工验证；签名、feed 和下载验证不能替代这两项实测。
 - v0.2.1 在上传前因 GitHub 新建草稿列表缓存而停止；修复为直接使用 POST 返回的 Release ID，并覆盖未刷新列表的回归用例。该版本未发布安装包，迁移正式使用 v0.2.2 / build 4。
+
+- 主仓库 `v0.2.2` 发布工作流 [48730396871](https://github.com/liuerwa/snap-workbench/actions/runs/48730396871) 成功：包括 Swift 测试、发布回归、真实签名测试、通用构建及公开资源校验。
+- 已从主仓库公开地址匿名下载 DMG、ZIP、appcast.xml、release.json 和 SHA256SUMS，逐个核对长度、GitHub SHA-256 及校验文件；固定 latest feed 与该版本资源字节一致。真实签名工具验证 feed 与 ZIP 通过。
+- 对下载的 DMG 执行 `hdiutil verify` 并挂载，对比 DMG/ZIP 内应用内容、权限、框架链接、代码签名、版本/build 和 arm64+x86_64 架构；运行下载包中的 `--verify-update-setup` 返回 `0.2.2 (4)`。
+- 旧仓库新增仅含原字节签名 appcast 的 `v0.2.2` 兼容 Release，并已归档；归档后再次匿名检查旧固定 feed。核验旧应用 build 2 与新应用 build 4 使用同一 bundle ID/公钥，旧 feed 指向主仓库新 ZIP 且签名、长度一致，新应用内嵌主仓库更新源。未执行真实跨版本安装/重启。
+- 旧 v0.2.0 标签和资源未改动，仅更新主仓库 Release 的说明与下载链接。旧仓库写入部署密钥已撤销，源仓库已移除 `RELEASE_DEPLOY_KEY` secret。
+- 独立 main CI `48730396413` 首次运行在取消视频导出后暂存文件清理断言失败（`preserveExisting: false`）；同提交发布工作流通过，随后本地四轮取消测试及完整 67 项测试通过，尚未复现或确认根因。已重跑该 CI，保留首次失败记录。

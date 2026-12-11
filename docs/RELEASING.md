@@ -41,7 +41,7 @@
 
 先在主仓库发布并验证 `v0.2.2 / build 4`，再在旧 `liuerwa/snap-workbench-releases` 发布一次性的 `v0.2.2` 兼容 feed，使旧固定地址 `https://github.com/liuerwa/snap-workbench-releases/releases/latest/download/appcast.xml` 返回它。兼容 appcast 和更新 ZIP 均使用与 `0.2.0` 内嵌公钥匹配的原 Sparkle 私钥签名，appcast 的 enclosure 指向主仓库的 `https://github.com/liuerwa/snap-workbench/releases/download/v0.2.2/SnapWorkbench-0.2.2-universal.zip`，签名和长度必须对应这个 ZIP 的实际字节。
 
-这是一份新增的兼容 feed，不修改 `v0.2.0` 的标签或资源，也不在旧仓库继续镜像安装包。已安装的 `0.2.0` 经旧源升级一次后，`0.2.2` 内嵌的新源负责后续更新。确认旧源可访问、签名验证及原生安装重启成功、新版本使用新源后，归档旧仓库；保留该兼容入口供尚未升级的安装使用。旧仓库此后不再开发或日常发布。
+这是一份新增的兼容 feed，不修改 `v0.2.0` 的标签或资源，也不在旧仓库继续镜像安装包。已安装的 `0.2.0` 经旧源升级一次后，`0.2.2` 内嵌的新源负责后续更新。确认旧源可访问、签名验证通过且新包内嵌主仓库更新源后，归档旧仓库并保留该兼容入口供尚未升级的安装使用。真实跨版本安装重启作为独立人工验收项目记录。旧仓库此后不再开发或日常发布。
 
 ## 密钥与验证
 
