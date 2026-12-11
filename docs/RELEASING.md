@@ -47,6 +47,7 @@
 ## 本机验证命令
 
 ```sh
+python3 scripts/test-publication.py
 ./scripts/swift.sh test
 ./scripts/prepare-sparkle-tools.sh
 python3 scripts/test-release.py --sign-tool "$PWD/.build-cache/SparkleTools/bin/sign_update"

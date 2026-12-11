@@ -41,6 +41,7 @@ info["CFBundleShortVersionString"] = data["version"]
 info["CFBundleVersion"] = str(data["build"])
 plist.write_bytes(plistlib.dumps(info, sort_keys=False))
 PYTHON
+python3 scripts/test-publication.py
 ./scripts/swift.sh test
 ./scripts/prepare-sparkle-tools.sh
 python3 scripts/test-release.py --sign-tool "$PWD/.build-cache/SparkleTools/bin/sign_update"

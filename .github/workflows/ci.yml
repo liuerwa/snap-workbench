@@ -34,6 +34,8 @@ jobs:
           xcrun --show-sdk-version
       - name: Build and test
         run: ./scripts/swift.sh test
+      - name: Test draft publication and anonymous download verification
+        run: python3 scripts/test-publication.py
       - name: Test release signing and tamper rejection
         run: |
           ./scripts/prepare-sparkle-tools.sh

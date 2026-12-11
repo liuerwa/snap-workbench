@@ -106,6 +106,8 @@ jobs:
           xcrun --show-sdk-version
       - name: Test
         run: ./scripts/swift.sh test
+      - name: Test draft publication and anonymous download verification
+        run: python3 scripts/test-publication.py
       - name: Build universal release app
         run: ./scripts/build-app.sh --release --universal
       - name: Verify bundled Sparkle startup and public update configuration
@@ -212,7 +214,7 @@ jobs:
             --identity "$key_dir/deploy-key"
       - name: Verify public publication (up to ten minutes)
         timeout-minutes: 12
-        # Deliberately unauthenticated: the source token never accesses public APIs.
+        # Verify actual public downloads without authentication or shared API rate limits.
         shell: bash
         run: |
           set -euo pipefail
@@ -243,7 +245,7 @@ jobs:
               if remaining <= 0:
                   raise TimeoutError("Public publication verification deadline reached")
               request = urllib.request.Request(url, headers={
-                  "Accept": "application/vnd.github+json" if url.startswith("https://api.github.com/") else "application/octet-stream",
+                  "Accept": "application/octet-stream",
                   "User-Agent": "SnapWorkbench-release-verifier",
               })
               with urllib.request.urlopen(request, timeout=min(15, remaining)) as response:
@@ -253,25 +255,17 @@ jobs:
               return content
 
           def verify():
-              release = json.loads(download(f"https://api.github.com/repos/{repository}/releases/tags/{tag}", 1024 * 1024))
-              if release["draft"] or release["prerelease"] or release["tag_name"] != tag:
-                  raise ValueError("Public stable release is not published yet")
-              assets = release["assets"]
-              if len(assets) != len(expected) or {asset["name"] for asset in assets} != set(expected):
-                  raise ValueError("Public asset set does not match signed source artifacts")
-              for asset in assets:
-                  local = expected[asset["name"]]
-                  if asset["state"] != "uploaded" or asset["size"] != local["size"]:
-                      raise ValueError("Public asset upload is incomplete")
-                  if asset.get("digest") is not None and asset["digest"] != local["digest"]:
-                      raise ValueError("Public asset digest differs from signed source artifacts")
               base = f"https://github.com/{repository}/releases/download/{tag}/"
+              for name, local in expected.items():
+                  content = download(base + name, local["size"])
+                  if len(content) != local["size"]:
+                      raise ValueError("Public download size differs: " + name)
+                  digest = "sha256:" + hashlib.sha256(content).hexdigest()
+                  if digest != local["digest"]:
+                      raise ValueError("Public download differs from signed source artifacts: " + name)
               public_manifest = download(base + "release.json", 65536)
               if public_manifest != manifest_bytes or json.loads(public_manifest) != manifest:
-                  raise ValueError("Public manifest version/build or content differs from signed source manifest")
-              for name in ("SHA256SUMS", "appcast.xml"):
-                  if download(base + name, 1024 * 1024) != (directory / name).read_bytes():
-                      raise ValueError("Public update metadata differs: " + name)
+                  raise ValueError("Public manifest version/build differs from signed source manifest")
 
           delay = 5
           while True:
