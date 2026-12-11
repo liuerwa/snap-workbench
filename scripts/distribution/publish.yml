@@ -128,6 +128,22 @@ jobs:
               return body
 
 
+          def current_release():
+              # Drafts with a not-yet-created Git tag are absent from /releases/tags/TAG.
+              # The authenticated releases list includes them; use their numeric ID.
+              page = 1
+              matches = []
+              while True:
+                  releases = api(f"releases?per_page=100&page={page}")
+                  require(isinstance(releases, list), "Invalid release list")
+                  matches.extend(item for item in releases if item["tag_name"] == tag)
+                  if len(releases) < 100:
+                      break
+                  page += 1
+              require(len(matches) <= 1, "Duplicate releases for the version tag")
+              return api(f"releases/{matches[0]['id']}") if matches else None
+
+
           # Explicitly anchor the release tag to public main, never the binary inbox commit.
           main_sha = api("git/ref/heads/main")["object"]["sha"]
           require(re.fullmatch(r"[0-9a-f]{40}", main_sha), "Invalid main commit")
@@ -191,7 +207,7 @@ jobs:
               return names
 
 
-          release = api(f"releases/tags/{tag}", optional=True)
+          release = current_release()
           notes = (
               f"SnapWorkbench {data['version']}（build {data['build']}）支持截图、标注、贴图、OCR、长截图及录屏，并内置应用更新。\n\n"
               f"**[下载 DMG 安装包](https://github.com/{repository}/releases/download/{tag}/SnapWorkbench-{data['version']}-universal.dmg)**\n\n"
@@ -208,15 +224,15 @@ jobs:
                   require(release["target_commitish"] in {"main", main_sha}, "Draft targets an unexpected commit")
                   gh("release", "edit", tag, "--repo", repository, "--target", main_sha,
                      "--title", f"SnapWorkbench {data['version']}", "--notes", notes)
-              release = api(f"releases/tags/{tag}")
+              release = current_release()
               require(release["draft"], "Release was published by another actor; refusing to upload")
               present = verify_existing_assets(release, complete=False)
               missing = [str(Path(".release") / name) for name in uploads if name not in present]
               if missing:
-                  require(api(f"releases/tags/{tag}")["draft"], "Release is no longer a draft")
+                  require(current_release()["draft"], "Release is no longer a draft")
                   # No --clobber and no asset deletions, even for retries of a partial draft.
                   gh("release", "upload", tag, *missing, "--repo", repository)
-              release = api(f"releases/tags/{tag}")
+              release = current_release()
               require(release["draft"] and release["tag_name"] == tag, "Draft changed during upload")
               verify_existing_assets(release, complete=True)
               # Recheck after uploads in case a maintainer published another version meanwhile.
@@ -228,7 +244,7 @@ jobs:
               require(not release["prerelease"], "Existing release is a prerelease")
               verify_existing_assets(release, complete=True)
 
-          require(not api(f"releases/tags/{tag}")["draft"], "Release was not published")
+          require(not current_release()["draft"], "Release was not published")
           # Confirm publication produced a tag at the public-main commit selected above.
           published_target = api(f"git/ref/tags/{tag}")["object"]
           for _ in range(5):
