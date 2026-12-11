@@ -192,7 +192,13 @@ jobs:
 
 
           release = api(f"releases/tags/{tag}", optional=True)
-          notes = f"SnapWorkbench {data['version']} (build {data['build']}). macOS 14 or later; universal Apple Silicon + Intel.\n\nAd hoc signed; no Developer ID signature or Apple notarization. See the public README for installation guidance."
+          notes = (
+              f"SnapWorkbench {data['version']}（build {data['build']}）支持截图、标注、贴图、OCR、长截图及录屏，并内置应用更新。\n\n"
+              f"**[下载 DMG 安装包](https://github.com/{repository}/releases/download/{tag}/SnapWorkbench-{data['version']}-universal.dmg)**\n\n"
+              "打开 DMG，将 `SnapWorkbench.app` 拖到 `Applications（应用程序）` 文件夹，然后从应用程序中打开。适用于 macOS 14 及以上，支持 Apple Silicon 和 Intel。\n\n"
+              "从 0.2.0 起，可在应用菜单或「通用设置 → 版本与更新」检查、下载并安装后续版本，安装后应用会重启。旧开发版需要先手动安装一次。\n\n"
+              "当前包使用 ad-hoc 签名，尚未通过 Apple 公证。首次打开可能需要按 macOS「隐私与安全性」中的提示确认；安装说明见本仓库 README。"
+          )
           if release is None or release["draft"]:
               assert_monotonic_release()
               if release is None:
