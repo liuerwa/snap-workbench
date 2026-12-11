@@ -110,7 +110,8 @@
 ## 单一公开仓库迁移（2026-12-11）
 
 - 用户授权将 `liuerwa/snap-workbench` 改为公开，并将源码、安装包与更新源统一到该仓库。已实际修改可见性；旧 v0.2.0 DMG 的主仓库地址匿名 HEAD 返回 200。
-- v0.2.1 / build 3 将内嵌主仓库的固定更新源，bundle ID 与 Sparkle 公钥保持不变。本地通用 Release 构建及 `--verify-update-setup` 通过。
-- 67 项 Swift 测试、5 项真实签名测试及 14 项同仓库发布回归检查通过。回归覆盖未建标签草稿、分页、重复草稿、旧 manifest 迁移/防回退、文件集合、篡改拒绝及已发布资源不可覆盖。
+- v0.2.2 / build 4 将内嵌主仓库的固定更新源，bundle ID 与 Sparkle 公钥保持不变。本地通用 Release 构建及 `--verify-update-setup` 通过。
+- 67 项 Swift 测试、5 项真实签名测试及 15 项同仓库发布回归检查通过。回归覆盖未建标签草稿、分页、重复草稿、旧 manifest 迁移/防回退、文件集合、篡改拒绝及已发布资源不可覆盖。
 - 移除跨仓库 relay 与 publisher 模板；同一个标签工作流直接发布主仓库 Release。部署密钥和对应 Actions secret 已撤销，发布仅保留 SPARKLE_PRIVATE_KEY。
 - 真实跨版本替换重启与 Intel 设备运行仍待人工验证；签名、feed 和下载验证不能替代这两项实测。
+- v0.2.1 在上传前因 GitHub 新建草稿列表缓存而停止；修复为直接使用 POST 返回的 Release ID，并覆盖未刷新列表的回归用例。该版本未发布安装包，迁移正式使用 v0.2.2 / build 4。

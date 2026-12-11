@@ -122,6 +122,31 @@ class PublicationTests(unittest.TestCase):
             existing.assert_called_once()
             public.assert_called_once()
 
+    def test_new_draft_uses_creation_response_without_list_refresh(self):
+        sha = 'a' * 40
+        draft = {'id': 100, 'draft': True, 'tag_name': 'v0.2.1', 'assets': []}
+        def api(endpoint, method='GET', payload=None):
+            if not endpoint:
+                return {'private': False}
+            if endpoint.startswith('git/ref/'):
+                return {'object': {'type': 'commit', 'sha': sha}}
+            if endpoint == 'releases' and method == 'POST':
+                self.assertEqual(payload['tag_name'], 'v0.2.1')
+                return dict(draft)
+            self.assertEqual(endpoint, 'releases/100')
+            if method == 'PATCH':
+                self.assertEqual(payload, {'draft': False, 'make_latest': 'true'})
+                return {**draft, 'draft': False}
+            return {**draft, 'assets': [{'name': name} for name in self.uploads]}
+        with patch.object(publisher, 'api', side_effect=api), \
+             patch.object(publisher, 'current_release', return_value=None) as lookup, \
+             patch.object(publisher, 'assert_newer'), \
+             patch.object(publisher, 'verify_existing', return_value=set()), \
+             patch.object(publisher, 'verify_public_eventually'), \
+             patch.object(publisher, 'gh'):
+            publisher.publish(self.directory, sha)
+            lookup.assert_called_once_with('v0.2.1')
+
     def test_legacy_manifest_build_still_prevents_downgrade(self):
         def gh(*arguments):
             destination = Path(arguments[arguments.index('--dir') + 1]) / 'release.json'

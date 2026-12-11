@@ -1,6 +1,6 @@
 # 版本更新与安装包发布
 
-唯一活跃仓库为公开的 `liuerwa/snap-workbench`，统一维护源码、GitHub Releases DMG/ZIP 和 Sparkle feed。`v0.2.1 / build 3` 用于单仓库迁移；实际构建、发布和升级验证记录见 [VERIFICATION.md](VERIFICATION.md)。
+唯一活跃仓库为公开的 `liuerwa/snap-workbench`，统一维护源码、GitHub Releases DMG/ZIP 和 Sparkle feed。`v0.2.2 / build 4` 用于单仓库迁移；实际构建、发布和升级验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 - 固定下载入口：<https://github.com/liuerwa/snap-workbench/releases/latest>
 - 固定更新源：<https://github.com/liuerwa/snap-workbench/releases/latest/download/appcast.xml>
@@ -19,10 +19,10 @@
 在公开仓库的干净 `main` 工作区执行下一个版本命令，例如：
 
 ```sh
-./scripts/release.sh 0.2.2
+./scripts/release.sh 0.2.3
 ```
 
-后续仍用 `./scripts/release.sh X.Y.Z`。脚本要求新版本大于当前版本，递增 build，更新 `Resources/Release.json` 与 Info.plist，运行测试，创建版本提交及 `vX.Y.Z` 标签，然后原子推送 main 与标签。首次迁移版本为 `0.2.1 / build 3`；后续不要提前手工递增后再由脚本重复递增。该命令会提交并推送版本，仅在准备正式发布时运行。
+后续仍用 `./scripts/release.sh X.Y.Z`。脚本要求新版本大于当前版本，递增 build，更新 `Resources/Release.json` 与 Info.plist，运行测试，创建版本提交及 `vX.Y.Z` 标签，然后原子推送 main 与标签。首次迁移版本为 `0.2.2 / build 4`；后续不要提前手工递增后再由脚本重复递增。该命令会提交并推送版本，仅在准备正式发布时运行。
 
 `Resources/Release.json` 是版本/build 的配置来源，构建时由 `configure-bundle.py` 写入应用。迁移版本的仓库配置和内嵌更新源均须改为主仓库，bundle ID 和 Sparkle 公钥保持一致，以便已有安装验证升级包。版本与 build 持续递增；不移动历史标签、不复用 build、不替换已发布资源。
 
@@ -39,9 +39,9 @@
 
 ## 0.2.0 的一次性兼容升级
 
-先在主仓库发布并验证 `v0.2.1 / build 3`，再在旧 `liuerwa/snap-workbench-releases` 发布一次性的 `v0.2.1` 兼容 feed，使旧固定地址 `https://github.com/liuerwa/snap-workbench-releases/releases/latest/download/appcast.xml` 返回它。兼容 appcast 和更新 ZIP 均使用与 `0.2.0` 内嵌公钥匹配的原 Sparkle 私钥签名，appcast 的 enclosure 指向主仓库的 `https://github.com/liuerwa/snap-workbench/releases/download/v0.2.1/SnapWorkbench-0.2.1-universal.zip`，签名和长度必须对应这个 ZIP 的实际字节。
+先在主仓库发布并验证 `v0.2.2 / build 4`，再在旧 `liuerwa/snap-workbench-releases` 发布一次性的 `v0.2.2` 兼容 feed，使旧固定地址 `https://github.com/liuerwa/snap-workbench-releases/releases/latest/download/appcast.xml` 返回它。兼容 appcast 和更新 ZIP 均使用与 `0.2.0` 内嵌公钥匹配的原 Sparkle 私钥签名，appcast 的 enclosure 指向主仓库的 `https://github.com/liuerwa/snap-workbench/releases/download/v0.2.2/SnapWorkbench-0.2.2-universal.zip`，签名和长度必须对应这个 ZIP 的实际字节。
 
-这是一份新增的兼容 feed，不修改 `v0.2.0` 的标签或资源，也不在旧仓库继续镜像安装包。已安装的 `0.2.0` 经旧源升级一次后，`0.2.1` 内嵌的新源负责后续更新。确认旧源可访问、签名验证及原生安装重启成功、新版本使用新源后，归档旧仓库；保留该兼容入口供尚未升级的安装使用。旧仓库此后不再开发或日常发布。
+这是一份新增的兼容 feed，不修改 `v0.2.0` 的标签或资源，也不在旧仓库继续镜像安装包。已安装的 `0.2.0` 经旧源升级一次后，`0.2.2` 内嵌的新源负责后续更新。确认旧源可访问、签名验证及原生安装重启成功、新版本使用新源后，归档旧仓库；保留该兼容入口供尚未升级的安装使用。旧仓库此后不再开发或日常发布。
 
 ## 密钥与验证
 

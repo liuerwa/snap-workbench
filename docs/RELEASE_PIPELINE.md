@@ -1,6 +1,6 @@
 # 单仓库发布流水线
 
-唯一活跃仓库是公开的 `liuerwa/snap-workbench`，同时承载源码、DMG/ZIP、Sparkle feed 和发布工作流。单仓库迁移版本为 `v0.2.1 / build 3`；实际验证结果记录在 VERIFICATION.md。
+唯一活跃仓库是公开的 `liuerwa/snap-workbench`，同时承载源码、DMG/ZIP、Sparkle feed 和发布工作流。单仓库迁移版本为 `v0.2.2 / build 4`；实际验证结果记录在 VERIFICATION.md。
 
 | 用途 | 地址 |
 | --- | --- |
@@ -10,7 +10,7 @@
 
 ## 触发、构建与发布
 
-发布入口保留 `./scripts/release.sh X.Y.Z`。在干净的 main 上准备更高版本和递增 build，测试通过后创建版本提交与 `vX.Y.Z` 标签并推送。首次迁移在架构提交中设置 `0.2.1 / 3` 并创建对应标签；后续通过版本脚本准备更高版本。发布动作由精确匹配 `vX.Y.Z` 的标签触发，普通 push 和 PR 只跑 CI。
+发布入口保留 `./scripts/release.sh X.Y.Z`。在干净的 main 上准备更高版本和递增 build，测试通过后创建版本提交与 `vX.Y.Z` 标签并推送。首次迁移在架构提交中设置 `0.2.2 / 4` 并创建对应标签；后续通过版本脚本准备更高版本。发布动作由精确匹配 `vX.Y.Z` 的标签触发，普通 push 和 PR 只跑 CI。
 
 同一个源码工作流完成以下步骤：
 
@@ -32,22 +32,22 @@
 - `release.json`
 - `SHA256SUMS`
 
-ZIP 是 Sparkle 更新包。appcast 中的版本/build、ZIP 长度及 Ed25519 签名必须与实际产物一致；ZIP 和 feed 都用原 Sparkle 私钥签名，应用继续内嵌对应公钥和原 bundle ID。`0.2.1` 的内嵌 feed 必须是主仓库的新地址。原生 Sparkle 负责安装与重启，录屏/视频导出结束后再安装。
+ZIP 是 Sparkle 更新包。appcast 中的版本/build、ZIP 长度及 Ed25519 签名必须与实际产物一致；ZIP 和 feed 都用原 Sparkle 私钥签名，应用继续内嵌对应公钥和原 bundle ID。`0.2.2` 的内嵌 feed 必须是主仓库的新地址。原生 Sparkle 负责安装与重启，录屏/视频导出结束后再安装。
 
-`release.json` 记录 version、build、tag、repository 和 assets；迁移值为 `0.2.1`、`3`、`v0.2.1`、`liuerwa/snap-workbench`。assets 列出 DMG、ZIP、appcast 与 SHA256SUMS，不包含 manifest 自身。`SHA256SUMS` 覆盖 DMG、ZIP、appcast 和 release.json，不包含自身。GitHub 自动生成的源码归档来自同一公开源码仓库。
+`release.json` 记录 version、build、tag、repository 和 assets；迁移值为 `0.2.2`、`4`、`v0.2.2`、`liuerwa/snap-workbench`。assets 列出 DMG、ZIP、appcast 与 SHA256SUMS，不包含 manifest 自身。`SHA256SUMS` 覆盖 DMG、ZIP、appcast 和 release.json，不包含自身。GitHub 自动生成的源码归档来自同一公开源码仓库。
 
-版本和 build 必须递增。`v0.2.0` 的标签及已发布资源不可变，迁移通过新增 `v0.2.1 / build 3` 完成。不要覆盖已发布安装包、修改历史标签或复用版本/build；失败草稿需核对现有资源字节后再恢复，若产物改变则准备更高版本。
+版本和 build 必须递增。`v0.2.0` 的标签及已发布资源不可变，迁移通过新增 `v0.2.2 / build 4` 完成。不要覆盖已发布安装包、修改历史标签或复用版本/build；失败草稿需核对现有资源字节后再恢复，若产物改变则准备更高版本。
 
 ## 旧仓库兼容与归档
 
 旧 `liuerwa/snap-workbench-releases` 只承担一次迁移兼容，不再参与持续开发或常规分发。迁移顺序如下：
 
-1. 主仓库发布 `v0.2.1 / build 3`，验证公开 DMG、ZIP、manifest、校验值和新 feed。
-2. 在旧仓库新增一次性的 `v0.2.1` 兼容 feed，使旧 `releases/latest/download/appcast.xml` 返回该 feed。使用原 Sparkle 私钥签名；enclosure 指向 `https://github.com/liuerwa/snap-workbench/releases/download/v0.2.1/SnapWorkbench-0.2.1-universal.zip`，ZIP 的签名和长度取自主仓库已发布的同一文件。无需复制 ZIP 或 DMG 到旧仓库，也不改动旧 `v0.2.0` 资源。
-3. 核验旧 feed 指向 build 3、签名和 ZIP 字节一致，并确认新应用内嵌主仓库 feed；真实跨版本安装与重启作为单独的人工验证项目记录。
+1. 主仓库发布 `v0.2.2 / build 4`，验证公开 DMG、ZIP、manifest、校验值和新 feed。
+2. 在旧仓库新增一次性的 `v0.2.2` 兼容 feed，使旧 `releases/latest/download/appcast.xml` 返回该 feed。使用原 Sparkle 私钥签名；enclosure 指向 `https://github.com/liuerwa/snap-workbench/releases/download/v0.2.2/SnapWorkbench-0.2.2-universal.zip`，ZIP 的签名和长度取自主仓库已发布的同一文件。无需复制 ZIP 或 DMG 到旧仓库，也不改动旧 `v0.2.0` 资源。
+3. 核验旧 feed 指向 build 4、签名和 ZIP 字节一致，并确认新应用内嵌主仓库 feed；真实跨版本安装与重启作为单独的人工验证项目记录。
 4. 确认兼容入口可用后归档旧仓库，保留该一次性 feed，供尚未迁移的 `0.2.0` 使用；不再向旧仓库发布后续版本。
 
-旧源只将 `0.2.0` 带到 `0.2.1`，后续升级由新源负责。保留原私钥与公钥配对是这条升级链的必要条件。
+旧源只将 `0.2.0` 带到 `0.2.2`，后续升级由新源负责。保留原私钥与公钥配对是这条升级链的必要条件。
 
 ## 交付检查
 

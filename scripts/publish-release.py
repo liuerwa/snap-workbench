@@ -72,8 +72,14 @@ def gh(*arguments):
     subprocess.run(['gh', *arguments], check=True)
 
 
-def api(endpoint):
-    return json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPOSITORY}' + ('/' + endpoint if endpoint else '')], text=True))
+def api(endpoint, method='GET', payload=None):
+    command = ['gh', 'api', f'repos/{REPOSITORY}' + ('/' + endpoint if endpoint else ''), '--method', method,
+               '-H', 'Cache-Control: no-cache']
+    if payload is not None:
+        command.extend(['--input', '-'])
+    result = subprocess.run(command, input=json.dumps(payload) if payload is not None else None,
+                            capture_output=True, text=True, check=True)
+    return json.loads(result.stdout)
 
 
 def releases():
@@ -187,27 +193,33 @@ def publish(directory, source_sha):
         "源码、安装包和更新源已统一在本仓库。旧版应用可通过检查更新升级，安装后会重启；录屏或导出期间会推迟安装。\n\n"
         "当前包采用 ad-hoc 签名，尚未通过 Apple 公证。首次打开可能需要按 macOS「隐私与安全性」中的提示确认。"
     )
-    with tempfile.TemporaryDirectory(prefix='snap-release-notes-') as temporary:
-        body = Path(temporary) / 'notes.md'
-        body.write_text(notes)
-        if release is None:
-            gh('release', 'create', tag, '--repo', REPOSITORY, '--verify-tag', '--target', source_sha,
-               '--title', f"SnapWorkbench {data['version']}", '--notes-file', str(body), '--draft')
-        else:
-            gh('release', 'edit', tag, '--repo', REPOSITORY, '--notes-file', str(body))
-    release = current_release(tag)
-    require(release is not None and release['draft'], 'Expected an unpublished draft')
+    if release is None:
+        # Keep the ID returned by creation: the releases list may still be cached.
+        release = api('releases', method='POST', payload={
+            'tag_name': tag, 'target_commitish': source_sha, 'draft': True,
+            'name': f"SnapWorkbench {data['version']}", 'body': notes,
+        })
+    else:
+        release = api(f"releases/{release['id']}", method='PATCH', payload={'body': notes})
+    require(release is not None and release['draft'] and release['tag_name'] == tag, 'Expected an unpublished draft')
+    release_id = release['id']
     present = verify_existing(release, directory, uploads, complete=False)
     missing = [str(directory / name) for name in uploads if name not in present]
     if missing:
-        require(current_release(tag)['draft'], 'Release was published during upload')
+        require(api(f'releases/{release_id}')["draft"], 'Release was published during upload')
         gh('release', 'upload', tag, *missing, '--repo', REPOSITORY)
-    release = current_release(tag)
-    require(release['draft'], 'Release changed during upload')
+    deadline = time.monotonic() + 60
+    while True:
+        release = api(f'releases/{release_id}')
+        require(release['draft'], 'Release changed during upload')
+        if {asset['name'] for asset in release['assets']} == set(uploads):
+            break
+        require(time.monotonic() < deadline, 'Uploaded asset metadata did not become visible')
+        time.sleep(2)
     verify_existing(release, directory, uploads, complete=True)
     assert_newer(data)
-    gh('release', 'edit', tag, '--repo', REPOSITORY, '--draft=false', '--latest')
-    require(not current_release(tag)['draft'], 'Release remains a draft')
+    published = api(f'releases/{release_id}', method='PATCH', payload={'draft': False, 'make_latest': 'true'})
+    require(not published['draft'], 'Release remains a draft')
     verify_public_eventually(directory, data, uploads)
     print(f'Published and verified {tag} in {REPOSITORY}')
 

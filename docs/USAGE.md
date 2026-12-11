@@ -1,6 +1,6 @@
 # SnapWorkbench 使用说明
 
-操作入口以当前仓库源码为准，实机结果见 [验证清单](VERIFICATION.md)。唯一活跃仓库为公开的 `liuerwa/snap-workbench`，统一提供源码、安装包及更新源；`v0.2.1 / build 3` 是计划中的迁移版本。
+操作入口以当前仓库源码为准，实机结果见 [验证清单](VERIFICATION.md)。唯一活跃仓库为公开的 `liuerwa/snap-workbench`，统一提供源码、安装包及更新源；`v0.2.2 / build 4` 是计划中的迁移版本。
 
 ## 安装、构建与启动
 
@@ -104,4 +104,4 @@ cd snap-workbench
 
 从 `0.2.0` 起，应用菜单和菜单栏都有“检查更新…”；通用设置中可开关自动检查，默认每天检查。下载并验证签名后，由原生 Sparkle 流程安装和重启；录屏或视频导出期间会等待操作结束。没有更新器的旧开发版需要先从 [最新版本下载页](https://github.com/liuerwa/snap-workbench/releases/latest) 手动安装一次。
 
-新更新源为 `https://github.com/liuerwa/snap-workbench/releases/latest/download/appcast.xml`。计划中的 `v0.2.1 / build 3` 完成迁移：已安装的 `0.2.0` 通过旧 `liuerwa/snap-workbench-releases` 的一次性签名兼容 feed 下载主仓库 ZIP，升级后使用新源。`v0.2.0` 的标签及资源保持不可变；兼容入口验证后旧仓库归档，不再常规分发。发布与迁移状态见 [发布说明](RELEASING.md)。
+新更新源为 `https://github.com/liuerwa/snap-workbench/releases/latest/download/appcast.xml`。计划中的 `v0.2.2 / build 4` 完成迁移：已安装的 `0.2.0` 通过旧 `liuerwa/snap-workbench-releases` 的一次性签名兼容 feed 下载主仓库 ZIP，升级后使用新源。`v0.2.0` 的标签及资源保持不可变；兼容入口验证后旧仓库归档，不再常规分发。发布与迁移状态见 [发布说明](RELEASING.md)。
