@@ -22,7 +22,7 @@ jobs:
     permissions:
       contents: write
     env:
-      PUBLIC_REPOSITORY: liuerwa/snap-workbench-releases
+      PUBLIC_REPOSITORY: liuerwa/snap-workbench
     steps:
       - name: Read tagged metadata, or current main for manual dispatch
         uses: actions/checkout@v7.0.1
@@ -139,7 +139,7 @@ jobs:
             --sign-tool "$PWD/.build-cache/SparkleTools/bin/sign_update" \
             --key-file "$key_dir/private-key" \
             --repository "$PUBLIC_REPOSITORY"
-          bash scripts/relay-release.sh --directory dist --repository "$PUBLIC_REPOSITORY" --validate-only
+          python3 scripts/publish-release.py --directory dist --validate-only
           python3 - <<'PYTHON'
           import json
           import os
@@ -149,167 +149,8 @@ jobs:
           if data["version"] != os.environ["EXPECTED_VERSION"] or data["build"] != int(os.environ["EXPECTED_BUILD"]):
               raise SystemExit("Signed manifest does not match the verified source version/build")
           PYTHON
-      - name: Archive assets in a private source draft
+      - name: Publish DMG, ZIP and signed feed in this repository
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_REPOSITORY: ${{ github.repository }}
-          SOURCE_SHA: ${{ steps.release.outputs.sha }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PYTHON'
-          import json
-          import os
-          import subprocess
-          from pathlib import Path
-
-          repository = os.environ["SOURCE_REPOSITORY"]
-          if repository != "liuerwa/snap-workbench":
-              raise SystemExit("Unexpected source repository")
-
-          def api(endpoint, optional=False):
-              result = subprocess.run(["gh", "api", endpoint], capture_output=True, text=True)
-              body = json.loads(result.stdout)
-              if result.returncode:
-                  if optional and isinstance(body, dict) and str(body.get("status")) == "404":
-                      return None
-                  raise SystemExit("GitHub API request failed: " + result.stderr)
-              return body
-
-          if api(f"repos/{repository}")["private"] is not True:
-              raise SystemExit("Source release archive requires a PRIVATE repository")
-          data = json.loads(Path("dist/release.json").read_text())
-          tag = data["tag"]
-          notes = f"Private source archive for SnapWorkbench {data['version']} (build {data['build']}).\n\nPublic binary download (available after the public publisher succeeds): https://github.com/{os.environ['PUBLIC_REPOSITORY']}/releases/tag/{tag}"
-          release = api(f"repos/{repository}/releases/tags/{tag}", optional=True)
-          if release is None:
-              subprocess.run(["gh", "release", "create", tag, "--repo", repository,
-                              "--verify-tag", "--target", os.environ["SOURCE_SHA"],
-                              "--title", f"SnapWorkbench {data['version']} (private archive)",
-                              "--notes", notes, "--draft"], check=True)
-          elif not release["draft"]:
-              raise SystemExit("Existing private release is published; refusing to replace its assets")
-          else:
-              subprocess.run(["gh", "release", "edit", tag, "--repo", repository,
-                              "--notes", notes], check=True)
-          assets = [str(Path("dist") / name) for name in [*data["assets"], "release.json"]]
-          subprocess.run(["gh", "release", "upload", tag, *assets,
-                          "--repo", repository, "--clobber"], check=True)
-          PYTHON
-      - name: Relay binaries using the public repository's write deploy key
-        env:
-          RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          set +x
-          umask 077
-          key_dir="$(mktemp -d "$RUNNER_TEMP/snap-deploy.XXXXXX")"
-          trap 'rm -rf -- "$key_dir"' EXIT
-          [[ -n "$RELEASE_DEPLOY_KEY" ]] || { echo 'RELEASE_DEPLOY_KEY is required' >&2; exit 1; }
-          printf '%s\n' "$RELEASE_DEPLOY_KEY" > "$key_dir/deploy-key"
-          chmod 600 "$key_dir/deploy-key"
-          unset RELEASE_DEPLOY_KEY
-          bash scripts/relay-release.sh --directory dist --repository "$PUBLIC_REPOSITORY" \
-            --identity "$key_dir/deploy-key"
-      - name: Verify public publication (up to ten minutes)
-        timeout-minutes: 12
-        # Verify actual public downloads without authentication or shared API rate limits.
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PYTHON'
-          import hashlib
-          import json
-          import os
-          import time
-          import urllib.error
-          import urllib.request
-          from pathlib import Path
-
-          directory = Path("dist")
-          manifest_bytes = (directory / "release.json").read_bytes()
-          manifest = json.loads(manifest_bytes)
-          repository = os.environ["PUBLIC_REPOSITORY"]
-          if repository != "liuerwa/snap-workbench-releases" or manifest["repository"] != repository:
-              raise SystemExit("Unexpected public release repository")
-          tag = manifest["tag"]
-          uploads = [*manifest["assets"], "release.json"]
-          expected = {name: {"size": (directory / name).stat().st_size,
-                             "digest": "sha256:" + hashlib.sha256((directory / name).read_bytes()).hexdigest()}
-                      for name in uploads}
-          deadline = time.monotonic() + 600
-
-          def download(url, limit):
-              remaining = deadline - time.monotonic()
-              if remaining <= 0:
-                  raise TimeoutError("Public publication verification deadline reached")
-              request = urllib.request.Request(url, headers={
-                  "Accept": "application/octet-stream",
-                  "User-Agent": "SnapWorkbench-release-verifier",
-              })
-              with urllib.request.urlopen(request, timeout=min(15, remaining)) as response:
-                  content = response.read(limit + 1)
-              if len(content) > limit:
-                  raise ValueError("Public metadata exceeds its allowed size")
-              return content
-
-          def verify():
-              base = f"https://github.com/{repository}/releases/download/{tag}/"
-              for name, local in expected.items():
-                  content = download(base + name, local["size"])
-                  if len(content) != local["size"]:
-                      raise ValueError("Public download size differs: " + name)
-                  digest = "sha256:" + hashlib.sha256(content).hexdigest()
-                  if digest != local["digest"]:
-                      raise ValueError("Public download differs from signed source artifacts: " + name)
-              public_manifest = download(base + "release.json", 65536)
-              if public_manifest != manifest_bytes or json.loads(public_manifest) != manifest:
-                  raise ValueError("Public manifest version/build differs from signed source manifest")
-
-          delay = 5
-          while True:
-              try:
-                  verify()
-                  break
-              except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError, TypeError) as error:
-                  remaining = deadline - time.monotonic()
-                  if remaining <= 0:
-                      raise SystemExit("Public publication was not verified within ten minutes; private source release remains a draft. Last error: " + str(error))
-                  print(f"Waiting for public {tag}: {error}", flush=True)
-                  time.sleep(min(delay, remaining))
-                  delay = min(delay * 2, 60)
-          print(f"Verified public {tag}, build {manifest['build']}, and all five published assets")
-          PYTHON
-      - name: Publish the verified private source release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_REPOSITORY: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PYTHON'
-          import json
-          import os
-          import subprocess
-          from pathlib import Path
-
-          repository = os.environ["SOURCE_REPOSITORY"]
-          if repository != "liuerwa/snap-workbench":
-              raise SystemExit("Unexpected source repository")
-          details = json.loads(subprocess.check_output(["gh", "api", f"repos/{repository}"], text=True))
-          if details["private"] is not True:
-              raise SystemExit("Refusing to publish source assets in a public repository")
-          manifest = json.loads(Path("dist/release.json").read_text())
-          tag = manifest["tag"]
-          release = json.loads(subprocess.check_output(["gh", "api", f"repos/{repository}/releases/tags/{tag}"], text=True))
-          if not release["draft"]:
-              raise SystemExit("Expected a private source draft")
-          notes = f"Private source release for SnapWorkbench {manifest['version']} (build {manifest['build']}).\n\nVerified public binary download: https://github.com/{os.environ['PUBLIC_REPOSITORY']}/releases/tag/{tag}"
-          subprocess.run(["gh", "release", "edit", tag, "--repo", repository,
-                          "--title", f"SnapWorkbench {manifest['version']}", "--notes", notes,
-                          "--draft=false", "--latest"], check=True)
-          published = json.loads(subprocess.check_output(["gh", "api", f"repos/{repository}/releases/tags/{tag}"], text=True))
-          if published["draft"]:
-              raise SystemExit("Private source release was not published")
-          PYTHON
+          RELEASE_SHA: ${{ steps.release.outputs.sha }}
+        run: python3 scripts/publish-release.py --directory dist --sha "$RELEASE_SHA"

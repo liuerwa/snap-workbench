@@ -6,9 +6,11 @@
 
 ## 下载与自动更新
 
-安装包见 [公开下载页](https://github.com/liuerwa/snap-workbench-releases/releases/latest)，可以直接分享给没有源码仓库权限的人。源码继续保留私有。
+唯一活跃仓库为公开的 [liuerwa/snap-workbench](https://github.com/liuerwa/snap-workbench)，统一维护源码、GitHub Releases DMG/ZIP 和 Sparkle 更新源。安装包的固定入口为 [最新版本下载页](https://github.com/liuerwa/snap-workbench/releases/latest)，更新源为 `https://github.com/liuerwa/snap-workbench/releases/latest/download/appcast.xml`。
 
-`0.2.0` 开始支持 Sparkle 自动检查、签名下载和安装重启；应用菜单、菜单栏及“通用设置 → 版本与更新”提供入口。此前的开发版需手动安装一次。新版本使用 `./scripts/release.sh X.Y.Z` 发布，标签触发构建与 GitHub Release，具体流程见 [发布说明](docs/RELEASING.md)。
+`0.2.0` 开始支持 Sparkle 自动检查、签名下载和原生安装重启；应用菜单、菜单栏及“通用设置 → 版本与更新”提供入口。此前的开发版需手动安装一次。单仓库迁移版本为 `v0.2.1 / build 3`，`v0.2.0` 的标签与资源保持不可变。旧仓库 `liuerwa/snap-workbench-releases` 将在发布一次性签名兼容 feed 后归档：已安装的 `0.2.0` 从旧源获取主仓库的 `0.2.1` ZIP，升级后改用新源；旧仓库不再承担日常开发或分发。
+
+新版本继续使用 `./scripts/release.sh X.Y.Z` 发布。目标流程为 `vX.Y.Z` 标签触发同仓库构建、测试、签名和发布，使用工作流自身的 `github.token`，仅需 `SPARKLE_PRIVATE_KEY` secret，移除部署密钥与中转。迁移仍待实施与验证，具体流程见 [发布说明](docs/RELEASING.md) 和 [流水线说明](docs/RELEASE_PIPELINE.md)。
 
 当前测试包未通过 Apple 公证，首次运行可能受到系统拦截；更新签名验证与 Apple 公证是两件不同的事。
 

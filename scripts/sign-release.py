@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sign the ZIP update and appcast; write an allowlisted manifest for the public relay."""
+"""Sign the ZIP update and appcast; write an allowlisted manifest for direct publication."""
 import argparse
 import base64
 from datetime import datetime, timezone
@@ -15,7 +15,7 @@ import zipfile
 
 NS = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 ET.register_namespace("sparkle", NS)
-REPOSITORY = "liuerwa/snap-workbench-releases"
+REPOSITORY = "liuerwa/snap-workbench"
 
 def stable_version(value):
     if not isinstance(value, str) or not re.fullmatch(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", value):

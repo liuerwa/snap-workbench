@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Publish signed installer assets directly in the public source repository."""
+import argparse
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, "Duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def validate(directory, repository):
+    require(directory.is_dir() and not directory.is_symlink(), "Invalid artifact directory")
+    manifest = directory / "release.json"
+    require(manifest.is_file() and not manifest.is_symlink(), "Missing regular release.json")
+    require(manifest.stat().st_size < 65536, "Manifest is too large")
+    data = json.loads(manifest.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    require(isinstance(data, dict), "Manifest must be an object")
+    require(set(data) == {"version", "build", "tag", "repository", "assets"}, "Invalid manifest fields")
+    version = data["version"]
+    require(isinstance(version, str) and re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version), "Invalid version")
+    require(type(data["build"]) is int and data["build"] > 0, "Build must be a positive integer")
+    require(data["tag"] == "v" + version, "Tag/version mismatch")
+    require(data["repository"] == repository, "Unexpected release repository")
+    assets = [f"SnapWorkbench-{version}-universal.dmg", f"SnapWorkbench-{version}-universal.zip", "appcast.xml", "SHA256SUMS"]
+    require(isinstance(data["assets"], list) and all(isinstance(name, str) for name in data["assets"]), "Invalid assets array")
+    require(len(data["assets"]) == len(assets) and set(data["assets"]) == set(assets), "Assets do not match the explicit allowlist")
+    uploads = assets + ["release.json"]
+    require({path.name for path in directory.iterdir()} == set(uploads), "Artifact directory must contain only the five allowed files")
+    for name in uploads:
+        path = directory / name
+        require(path.is_file() and not path.is_symlink(), "Artifacts must be regular files")
+        require(0 < path.stat().st_size < 100 * 1024 * 1024, "Each release artifact must be nonempty and smaller than 100 MiB")
+    checksums = {}
+    for line in (directory / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
+        match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *]([^\r\n]+)", line)
+        require(match is not None, "Invalid SHA256SUMS line")
+        digest, name = match.groups()
+        require(name not in checksums, "Duplicate checksum entry")
+        checksums[name] = digest.lower()
+    require(set(checksums) == set(uploads) - {"SHA256SUMS"}, "Checksums must cover DMG, ZIP, appcast.xml, and release.json exactly")
+    for name, expected in checksums.items():
+        digest = hashlib.sha256()
+        with (directory / name).open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        require(digest.hexdigest() == expected, "Checksum mismatch: " + name)
+    return data, uploads
+
+
+REPOSITORY = "liuerwa/snap-workbench"
+
+
+def gh(*arguments):
+    subprocess.run(['gh', *arguments], check=True)
+
+
+def api(endpoint):
+    return json.loads(subprocess.check_output(['gh', 'api', f'repos/{REPOSITORY}' + ('/' + endpoint if endpoint else '')], text=True))
+
+
+def releases():
+    result = []
+    page = 1
+    while True:
+        batch = api(f'releases?per_page=100&page={page}')
+        require(isinstance(batch, list), 'Invalid release list')
+        result.extend(batch)
+        if len(batch) < 100:
+            return result
+        page += 1
+
+
+def current_release(tag):
+    # Drafts without a Git tag cannot be found via the /releases/tags endpoint.
+    matches = [item for item in releases() if item['tag_name'] == tag]
+    require(len(matches) <= 1, 'Duplicate releases for the version tag')
+    return api(f"releases/{matches[0]['id']}") if matches else None
+
+
+def assert_newer(data):
+    for prior in releases():
+        if prior['draft'] or prior['prerelease']:
+            continue
+        tag = prior['tag_name']
+        require(re.fullmatch(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', tag), 'Unsupported existing stable version')
+        require(tuple(map(int, data['version'].split('.'))) > tuple(map(int, tag[1:].split('.'))), 'Version must exceed all published stable releases')
+        with tempfile.TemporaryDirectory(prefix='snap-prior-release-') as temporary:
+            gh('release', 'download', tag, '--repo', REPOSITORY, '--pattern', 'release.json', '--dir', temporary)
+            path = Path(temporary) / 'release.json'
+            require(path.is_file() and path.stat().st_size < 65536, 'Missing prior release manifest')
+            previous = json.loads(path.read_text(), object_pairs_hook=unique_object)
+        # The immutable 0.2.0 manifest predates the single-repository migration.
+        allowed = {REPOSITORY}
+        if tag == 'v0.2.0':
+            allowed.add('liuerwa/snap-workbench-releases')
+        require(previous.get('repository') in allowed and previous.get('tag') == tag and previous.get('version') == tag[1:], 'Prior release identity mismatch')
+        require(type(previous.get('build')) is int and 0 < previous['build'] < data['build'], 'Build must exceed all published stable releases')
+
+
+def verify_existing(release, directory, uploads, complete):
+    assets = release['assets']
+    names = {item['name'] for item in assets}
+    require(len(names) == len(assets) and names <= set(uploads), 'Unexpected or duplicate release assets')
+    require(not complete or names == set(uploads), 'Release asset set is incomplete')
+    for item in assets:
+        require(item['state'] == 'uploaded' and item['size'] == (directory / item['name']).stat().st_size, 'Incomplete or changed asset')
+    if names:
+        with tempfile.TemporaryDirectory(prefix='snap-existing-release-') as temporary:
+            command = ['release', 'download', release['tag_name'], '--repo', REPOSITORY, '--dir', temporary]
+            for name in sorted(names):
+                command.extend(['--pattern', name])
+            gh(*command)
+            for name in names:
+                require((Path(temporary) / name).read_bytes() == (directory / name).read_bytes(), 'Existing asset differs; refusing to replace: ' + name)
+    return names
+
+
+def verify_public(directory, data, uploads, download=None):
+    def fetch(url, limit):
+        request = urllib.request.Request(url, headers={'User-Agent': 'SnapWorkbench-download-verifier', 'Accept': 'application/octet-stream'})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            require(response.status == 200, 'Public download failed')
+            return response.read(limit + 1)
+    download = download or fetch
+    base = f"https://github.com/{REPOSITORY}/releases/download/{data['tag']}/"
+    for name in uploads:
+        expected = (directory / name).read_bytes()
+        content = download(base + name, len(expected))
+        require(content == expected, 'Public download differs from signed artifact: ' + name)
+
+
+
+def verify_public_eventually(directory, data, uploads):
+    deadline = time.monotonic() + 180
+    while True:
+        try:
+            verify_public(directory, data, uploads)
+            return
+        except (urllib.error.URLError, OSError, SystemExit) as error:
+            if time.monotonic() >= deadline:
+                raise SystemExit("Public downloads were not verified: " + str(error))
+            print("Waiting for public downloads: " + str(error), flush=True)
+            time.sleep(5)
+
+
+def publish(directory, source_sha):
+    require(re.fullmatch(r'[0-9a-f]{40}', source_sha), 'Expected a full source commit SHA')
+    data, uploads = validate(directory, REPOSITORY)
+    require(api('')['private'] is False, 'Distribution repository must be public')
+    target = api(f"git/ref/tags/{data['tag']}")['object']
+    for _ in range(5):
+        if target['type'] != 'tag':
+            break
+        target = api('git/tags/' + target['sha'])['object']
+    require(target['type'] == 'commit' and target['sha'] == source_sha, 'Release tag does not point to the verified source commit')
+    tag = data['tag']
+    release = current_release(tag)
+    if release is not None and not release['draft']:
+        require(not release['prerelease'], 'Existing release is a prerelease')
+        verify_existing(release, directory, uploads, complete=True)
+        verify_public_eventually(directory, data, uploads)
+        print(f'Already published and verified {tag}')
+        return
+    assert_newer(data)
+    notes = (
+        f"SnapWorkbench {data['version']}（build {data['build']}），支持截图、标注、贴图、OCR、长截图、录屏及应用内更新。\n\n"
+        f"**[下载 DMG 安装包](https://github.com/{REPOSITORY}/releases/download/{tag}/SnapWorkbench-{data['version']}-universal.dmg)**\n\n"
+        "打开 DMG，把 `SnapWorkbench.app` 拖入 `Applications（应用程序）`，然后从应用程序中打开。支持 macOS 14 及以上、Apple Silicon 和 Intel。\n\n"
+        "源码、安装包和更新源已统一在本仓库。旧版应用可通过检查更新升级，安装后会重启；录屏或导出期间会推迟安装。\n\n"
+        "当前包采用 ad-hoc 签名，尚未通过 Apple 公证。首次打开可能需要按 macOS「隐私与安全性」中的提示确认。"
+    )
+    with tempfile.TemporaryDirectory(prefix='snap-release-notes-') as temporary:
+        body = Path(temporary) / 'notes.md'
+        body.write_text(notes)
+        if release is None:
+            gh('release', 'create', tag, '--repo', REPOSITORY, '--verify-tag', '--target', source_sha,
+               '--title', f"SnapWorkbench {data['version']}", '--notes-file', str(body), '--draft')
+        else:
+            gh('release', 'edit', tag, '--repo', REPOSITORY, '--notes-file', str(body))
+    release = current_release(tag)
+    require(release is not None and release['draft'], 'Expected an unpublished draft')
+    present = verify_existing(release, directory, uploads, complete=False)
+    missing = [str(directory / name) for name in uploads if name not in present]
+    if missing:
+        require(current_release(tag)['draft'], 'Release was published during upload')
+        gh('release', 'upload', tag, *missing, '--repo', REPOSITORY)
+    release = current_release(tag)
+    require(release['draft'], 'Release changed during upload')
+    verify_existing(release, directory, uploads, complete=True)
+    assert_newer(data)
+    gh('release', 'edit', tag, '--repo', REPOSITORY, '--draft=false', '--latest')
+    require(not current_release(tag)['draft'], 'Release remains a draft')
+    verify_public_eventually(directory, data, uploads)
+    print(f'Published and verified {tag} in {REPOSITORY}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--directory', type=Path, required=True)
+    parser.add_argument('--sha')
+    parser.add_argument('--validate-only', action='store_true')
+    arguments = parser.parse_args()
+    if arguments.validate_only:
+        validate(arguments.directory, REPOSITORY)
+        print('Five signed release artifacts validated')
+    else:
+        require(arguments.sha is not None, '--sha is required for publication')
+        publish(arguments.directory.resolve(), arguments.sha)

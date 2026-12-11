@@ -50,7 +50,7 @@ class ReleaseSigningTests(unittest.TestCase):
         item = ET.parse(self.dist / "appcast.xml").find("channel/item")
         self.assertEqual(item.findtext(f"{{{release.NS}}}version"), "42")
         enclosure = item.find("enclosure")
-        self.assertEqual(enclosure.get("url"), "https://github.com/liuerwa/snap-workbench-releases/releases/download/v1.2.3/SnapWorkbench-1.2.3-universal.zip")
+        self.assertEqual(enclosure.get("url"), "https://github.com/liuerwa/snap-workbench/releases/download/v1.2.3/SnapWorkbench-1.2.3-universal.zip")
         self.assertEqual(int(enclosure.get("length")), self.archive.stat().st_size)
         self.assertEqual(len(base64.b64decode(enclosure.get(f"{{{release.NS}}}edSignature"))), 64)
         checksums = (self.dist / "SHA256SUMS").read_text().splitlines()

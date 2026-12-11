@@ -19,7 +19,7 @@ final class AppUpdates: NSObject, ObservableObject, SPUUpdaterDelegate, NSMenuIt
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
         return "\(version) (\(build))"
     }
-    static let downloadsURL = URL(string: "https://github.com/liuerwa/snap-workbench-releases/releases/latest")!
+    static let downloadsURL = URL(string: "https://github.com/liuerwa/snap-workbench/releases/latest")!
 
     private override init() {
         super.init()

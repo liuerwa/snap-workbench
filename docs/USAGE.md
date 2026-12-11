@@ -1,17 +1,20 @@
 # SnapWorkbench 使用说明
 
-适用于当前仓库源码（2026-12-10）。模块仍在集成；下述为源码提供的操作入口，实机结果见 [验证清单](VERIFICATION.md)，不代表已验收通过。
+操作入口以当前仓库源码为准，实机结果见 [验证清单](VERIFICATION.md)。唯一活跃仓库为公开的 `liuerwa/snap-workbench`，统一提供源码、安装包及更新源；`v0.2.1 / build 3` 是计划中的迁移版本。
 
-## 构建与启动
+## 安装、构建与启动
 
-需要 macOS 14 或以上、Swift 6 工具链（可使用 Command Line Tools）及 Python 3。在终端执行：
+从 [最新版本下载页](https://github.com/liuerwa/snap-workbench/releases/latest) 下载 universal DMG 或 ZIP。打开 DMG 后将应用拖入 Applications，或解压 ZIP 后移入 Applications；从 Applications 启动，避免在只读 DMG 内更新。当前包为 ad-hoc 签名，没有 Developer ID 签名或 Apple 公证；首次运行若被系统拦截，信任并核对来源后按“隐私与安全性 → 仍要打开”流程处理。
+
+本地构建需要 macOS 14 或以上、Swift 6 工具链、macOS 26 SDK（例如 Xcode 26.x）及 Python 3。在选定的父目录克隆公开仓库，再进入项目运行：
 
 ```sh
-cd "/Users/liuzongxin/欠踹的背影/004-study/003-demo/ishot"
+git clone https://github.com/liuerwa/snap-workbench.git
+cd snap-workbench
 ./scripts/run.sh
 ```
 
-脚本先构建并进行本地临时签名，再打开 `build/SnapWorkbench.app`。当前交付为本地 `.app`，不提供 DMG。工具链兼容处理由 `scripts/swift.sh` 完成。
+脚本先构建并进行本地 ad-hoc 签名，再打开 `build/SnapWorkbench.app`。工具链兼容处理由 `scripts/swift.sh` 完成。
 
 运行自动化测试：
 
@@ -99,4 +102,6 @@ cd "/Users/liuzongxin/欠踹的背影/004-study/003-demo/ishot"
 
 ## 版本更新
 
-从 0.2.0 起，应用菜单和菜单栏都有“检查更新…”；通用设置中可开关自动检查，默认每天检查。新版本下载并验证签名后安装，需要重启；录屏或视频导出期间会等待操作结束。旧开发版需要先从公开下载页手动安装一次。安装位置建议为 Applications；发布、签名及首次运行限制见 [发布说明](RELEASING.md)。
+从 `0.2.0` 起，应用菜单和菜单栏都有“检查更新…”；通用设置中可开关自动检查，默认每天检查。下载并验证签名后，由原生 Sparkle 流程安装和重启；录屏或视频导出期间会等待操作结束。没有更新器的旧开发版需要先从 [最新版本下载页](https://github.com/liuerwa/snap-workbench/releases/latest) 手动安装一次。
+
+新更新源为 `https://github.com/liuerwa/snap-workbench/releases/latest/download/appcast.xml`。计划中的 `v0.2.1 / build 3` 完成迁移：已安装的 `0.2.0` 通过旧 `liuerwa/snap-workbench-releases` 的一次性签名兼容 feed 下载主仓库 ZIP，升级后使用新源。`v0.2.0` 的标签及资源保持不可变；兼容入口验证后旧仓库归档，不再常规分发。发布与迁移状态见 [发布说明](RELEASING.md)。

@@ -15,7 +15,7 @@ def release_config():
         raise ValueError("Release version must be a stable X.Y.Z version")
     if type(config["build"]) is not int or config["build"] < 1:
         raise ValueError("Release build must be a positive integer")
-    if config["repository"] != "liuerwa/snap-workbench-releases":
+    if config["repository"] != "liuerwa/snap-workbench":
         raise ValueError("Unexpected public download repository")
     return config
 

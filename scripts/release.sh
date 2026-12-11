@@ -50,4 +50,4 @@ git commit -m "release: $new_version"
 git tag -a "v$new_version" -m "SnapWorkbench $new_version"
 git push --atomic origin main "v$new_version"
 print "Release workflow started for v$new_version."
-print 'Downloads: https://github.com/liuerwa/snap-workbench-releases/releases/latest'
+print 'Downloads: https://github.com/liuerwa/snap-workbench/releases/latest'
