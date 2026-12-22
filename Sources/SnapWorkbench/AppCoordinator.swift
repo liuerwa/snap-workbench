@@ -9,6 +9,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hotkeys: HotkeyManager!
     private var retainedWindows: [NSWindowController] = []
     private let selection = RegionSelectionController()
+    private weak var liveScroll: LiveScrollController?
     private var selecting = false
     private var capturing = false
     private var terminating = false
@@ -45,6 +46,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !terminating else { return .terminateLater }
         terminating = true
         selection.cancel()
+        liveScroll?.close()
         Task {
             await AudioMemoController.shared.finishForTermination()
             await RecordingWindowController.prepareForTermination()
@@ -133,6 +135,11 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func menuAction(_ sender: NSMenuItem) { if let raw = sender.representedObject as? String, let action = ShortcutAction(rawValue: raw) { perform(action) } }
     func perform(_ action: ShortcutAction) {
         guard !terminating, !selecting else { return }
+        if let liveScroll, liveScroll.window?.isVisible == true {
+            if action == .scrolling { liveScroll.finish(.copy) }
+            else { liveScroll.window?.makeKeyAndOrderFront(nil); NSSound.beep() }
+            return
+        }
         switch action {
         case .region: captureRegion(.standard)
         case .quick: captureRegion(.quick)
@@ -206,7 +213,19 @@ final class AppCoordinator: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     guard let result, !self.terminating else { return }
                     if mode != .demo { UserDefaults.standard.set(NSStringFromRect(result.region), forKey: "lastRegion") }
                     if result.output == .scrolling {
-                        self.present(ScrollingCaptureWindowController(region: result.region) { [weak self] image in self?.received(image) })
+                        if UserDefaults.standard.bool(forKey: "advancedScrollPanel") {
+                            self.present(ScrollingCaptureWindowController(region: result.region) { [weak self] image in self?.received(image) })
+                        } else {
+                            // The workbench is excluded from capture but could swallow wheel events.
+                            if let window = self.workbench?.window, window.isVisible, window.frame.intersects(result.region) {
+                                window.orderOut(nil)
+                            }
+                            let live = LiveScrollController(region: result.region, first: result.image) { [weak self] image, output in
+                                self?.deliver(image, to: output)
+                            }
+                            self.liveScroll = live
+                            self.present(live)
+                        }
                         return
                     }
                     do {

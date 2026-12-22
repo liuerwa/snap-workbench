@@ -198,3 +198,88 @@ struct ScrollingTests {
         #expect(try await engine.render() == first)
     }
 }
+
+extension ScrollingTests {
+    @Test func liveScrollSkipsDuplicatesAndRecoversAfterOverscroll() async throws {
+        let buffer = LiveScrollBuffer()
+        func image(_ offset: Int) throws -> CGImage { try ScrollingImageCodec.cgImage(from: frame(start: offset)) }
+        let first = try await buffer.append(image(0))
+        #expect(first.height == 120 && first.preview != nil)
+        let duplicate = try await buffer.append(image(0))
+        #expect(duplicate.result == .duplicate && duplicate.preview == nil)
+        let missed = try await buffer.append(image(145))
+        #expect(missed.result == .needsManual(.noMatch) && missed.height == 120)
+        let recovered = try await buffer.append(image(42))
+        #expect(recovered.height == 162)
+        #expect(try await buffer.pixels() == frame(height: 162))
+    }
+
+    @Test func liveScrollStoresOnlyNewRowsAndPreservesPinnedBands() async throws {
+        var limits = ScrollingLimits()
+        limits.maximumStoredBytes = 64 * 4 * 180
+        let buffer = LiveScrollBuffer(limits: limits)
+        for offset in stride(from: 0, through: 60, by: 10) {
+            let cg = try ScrollingImageCodec.cgImage(from: frame(start: offset, header: 12, footer: 10))
+            let update = try await buffer.append(cg)
+            #expect(update.height == offset + 120)
+        }
+        let extra = try ScrollingImageCodec.cgImage(from: frame(start: 70, header: 12, footer: 10))
+        await #expect(throws: ScrollingStitchError.memoryLimit) { try await buffer.append(extra) }
+        #expect(try await buffer.pixels() == frame(height: 180, header: 12, footer: 10))
+    }
+
+    @MainActor @Test func liveBarAvoidsSelectionAndStaysOnSecondaryScreen() {
+        let visible = CGRect(x: -1200, y: -120, width: 1200, height: 820)
+        for rect in [CGRect(x: -1090, y: 110, width: 960, height: 555),
+                     CGRect(x: -1110, y: -80, width: 990, height: 537),
+                     CGRect(x: -1160, y: -95, width: 610, height: 780)] {
+            let bar = LiveScrollController.barFrame(region: rect, visible: visible)
+            #expect(!bar.intersects(rect))
+            #expect(visible.contains(bar))
+        }
+        #expect(visible.contains(LiveScrollController.barFrame(region: visible, visible: visible)))
+    }
+
+    @MainActor @Test func liveControllerStartsWithFrozenPixelsAndCopiesFinalViewportOnce() async throws {
+        _ = NSApplication.shared
+        let first = try ScrollingImageCodec.image(from: frame())
+        let second = try ScrollingImageCodec.image(from: frame(start: 30))
+        let final = try ScrollingImageCodec.image(from: frame(start: 60))
+        var samples = 0
+        var results: [NSImage] = []
+        let controller = LiveScrollController(region: CGRect(x: 100, y: 100, width: 32, height: 60), first: first, capture: { _ in
+            samples += 1
+            return samples == 1 ? second : final
+        }, deliver: { image, output in
+            #expect(output == .copy)
+            results.append(image)
+        })
+        defer { controller.close() }
+        controller.startSampling()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while samples == 0 && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        controller.finish(.copy)
+        controller.finish(.editor)
+        while results.isEmpty && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(results.count == 1)
+        let output = try #require(results.first)
+        #expect(output.size == CGSize(width: 32, height: 90))
+        #expect(try ScrollingImageCodec.pixels(from: #require(output.bitmapCGImage)) == frame(height: 180))
+    }
+
+    @Test func liveScrollAcceptsSparsePageOnlyWithExactOverlap() async throws {
+        let buffer = LiveScrollBuffer()
+        var bytes = [UInt8](repeating: 255, count: 64 * 150 * 4)
+        for y in [18, 42, 94, 133] {
+            for x in 8..<(y / 4 + 16) { bytes[(y * 64 + x) * 4] = 0 }
+        }
+        func crop(_ y: Int) throws -> CGImage {
+            try ScrollingImageCodec.cgImage(from: ScrollingPixels(width: 64, height: 120,
+                rgba: Array(bytes[(y * 256)..<((y + 120) * 256)])))
+        }
+        _ = try await buffer.append(crop(0))
+        let update = try await buffer.append(crop(30))
+        #expect(update.height == 150)
+        #expect(try await buffer.pixels().rgba == bytes)
+    }
+}

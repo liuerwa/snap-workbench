@@ -58,7 +58,7 @@ struct CaptureToolbar: View {
         ("红", .systemRed), ("橙", .systemOrange), ("黄", .systemYellow), ("绿", .systemGreen),
         ("蓝", .systemBlue), ("紫", .systemPurple), ("白", .white), ("黑", .black)
     ]
-    static let fullWidth: CGFloat = 766
+    static let fullWidth: CGFloat = 810
     private var compact: Bool { width < Self.fullWidth }
     private let orderedTools = AnnotationTool.ordered(UserDefaults.standard.string(forKey: "annotationOrder") ?? "")
     private let keys = AnnotationTool.bindings(UserDefaults.standard.string(forKey: "annotationKeys") ?? "")
@@ -133,7 +133,14 @@ struct CaptureToolbar: View {
             icon("撤销 ⌘Z", "arrow.uturn.backward", enabled: tools.canUndo) { tools.step(false) }
             icon("重做 ⇧⌘Z", "arrow.uturn.forward", enabled: tools.canRedo) { tools.step(true) }
             separator
-            icon(tools.hasEdits ? "撤销标注后可长截图" : "长截图 S", "arrow.up.and.down.square", enabled: tools.canScroll && !tools.hasEdits) { tools.finish(.scrolling) }
+            Button { tools.finish(.scrolling) } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.up.and.down.square")
+                    Text("长截图").font(.system(size: 12, weight: .medium))
+                    Text("S").font(.caption).foregroundStyle(.secondary)
+                }.frame(width: 73, height: 28).contentShape(Rectangle())
+            }.disabled(!tools.canScroll || tools.hasEdits)
+                .help(!tools.canScroll ? "示例图不支持滚动" : tools.hasEdits ? "撤销标注后可长截图" : "长截图 S · 框选后直接向下滚动")
             icon("文字识别 O", "text.viewfinder") { tools.finish(.ocr) }
             if #available(macOS 14.4, *) {
                 icon("截图翻译 L", "character.bubble") { tools.finish(.translate) }

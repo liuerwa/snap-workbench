@@ -6,6 +6,7 @@ struct CapturePreferences: View {
     @AppStorage("captureCrosshair") private var crosshair = true
     @AppStorage("detectWindows") private var detect = true
     @AppStorage("hideCaptureHints") private var hideHints = false
+    @AppStorage("advancedScrollPanel") private var advancedScroll = false
     @AppStorage("captureDelay") private var delay = 0
     @AppStorage("captureShadow") private var shadow = false
     @AppStorage("shadowSize") private var shadowSize = 18.0
@@ -102,6 +103,9 @@ struct CapturePreferences: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack { Toggle("截图时截取光标", isOn: $cursor).frame(width: 214, alignment: .leading); Toggle("自动识别光标下的窗口", isOn: $detect) }
             Toggle("显示截图光标辅助十字线", isOn: $crosshair)
+            Toggle("长截图使用高级面板（手动调整拼接位置）", isOn: $advancedScroll)
+            Text(advancedScroll ? "长截图会显示采样间隔、重叠及固定头尾设置。" : "长截图：框选后直接向下滚动，按回车复制。普通截图框选后按 S 也能开始。")
+                .font(.caption).foregroundStyle(.secondary).padding(.leading, 20)
             Toggle("截图时关闭屏幕左下角提示", isOn: $hideHints)
             HStack {
                 Toggle("添加阴影", isOn: $shadow).frame(width: 150, alignment: .leading)

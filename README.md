@@ -6,9 +6,9 @@
 
 ## 下载与自动更新
 
-**[下载 SnapWorkbench 0.3.1 通用 DMG](https://github.com/liuerwa/snap-workbench/releases/download/v0.3.1/SnapWorkbench-0.3.1-universal.dmg)** · [发布说明与 ZIP](https://github.com/liuerwa/snap-workbench/releases/tag/v0.3.1) · [使用指南](docs/USAGE.md)
+**[下载 SnapWorkbench 0.3.2 通用 DMG](https://github.com/liuerwa/snap-workbench/releases/download/v0.3.2/SnapWorkbench-0.3.2-universal.dmg)** · [发布说明与 ZIP](https://github.com/liuerwa/snap-workbench/releases/tag/v0.3.2) · [使用指南](docs/USAGE.md)
 
-公开下载无需登录。打开 DMG 后将应用拖入“应用程序”。已安装 0.2.2 的用户可从菜单栏选择“检查更新…”。
+公开下载无需登录。打开 DMG 后将应用拖入“应用程序”。已安装 0.2.2 或更高版本的用户可从菜单栏选择“检查更新…”。
 
 唯一活跃仓库为 [liuerwa/snap-workbench](https://github.com/liuerwa/snap-workbench)，统一维护源码、GitHub Releases DMG/ZIP 和 Sparkle 更新源。安装包的固定入口为 [最新版本下载页](https://github.com/liuerwa/snap-workbench/releases/latest)，更新源为 `https://github.com/liuerwa/snap-workbench/releases/latest/download/appcast.xml`。
 
@@ -45,6 +45,8 @@
 ## 界面与外观
 
 打开工作台 → 截图 → 偏好设置 → **试用示例**，无需屏幕权限即可在内置示例上练习框选、标注和输出。标准截图按 `⌃⇧1`，拖动框选或单击选窗口；松开后工具栏留在选区旁，不再自动打开新窗口。按回车复制、`⌘S` 保存、`P` 贴图、`O` 识别、`L` 翻译、`E` 进入独立编辑器、`Esc` 取消。独立编辑器接收的是合成图。
+
+**滚动长截图**：按 `⌃⇧4` 框选（或普通框选后按 `S`），在蓝框内向下滚动，按回车复制。浮条可切换自动滚动、编辑或保存。需要手动调整接缝时再开启“长截图使用高级面板”。
 
 截图页分为“偏好设置”“带壳截图”“保存 & 动作”。可设置快捷键、预设尺寸、延时、辅助线、圆角、阴影、窗口外框、图片格式与双击动作。长截图行提供滚动采集和手动拼接入口。通用设置可切换系统、浅色、深色外观。
 
@@ -99,7 +101,7 @@
 
 ## 使用边界
 
-区域截图与区域录制一次选一个显示器；全屏截图捕获鼠标所在屏幕。长截图自动匹配仅支持向下滚动，自动滚动需要辅助功能权限，也可手动滚动；复杂动态页面可用手动接入。长图单帧最多 1200 万像素、存储原始帧合计 96 MiB、最多 200 帧，输出最高 60000 像素且总计不超过 2400 万像素。
+区域截图与区域录制一次选一个显示器；全屏截图捕获鼠标所在屏幕。长截图自动匹配仅支持向下滚动，自动滚动需要辅助功能权限，也可手动滚动；复杂动态页面可用手动接入。长图单帧最多 1200 万像素、高级面板存储原始帧合计 96 MiB、最多 200 帧，输出最高 60000 像素且总计不超过 2400 万像素。
 
 标注支持移动和样式修改，暂无旋转和缩放手柄。录屏暂不支持暂停续录。GIF 上限为 600 帧、最长边 1920 像素。视频裁剪重新编码，精度受原视频帧率影响。贴图窗口与未保存编辑会话不跨重启恢复；启用贴图库可重新贴出历史图片。
 

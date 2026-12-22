@@ -233,7 +233,7 @@ private struct WorkbenchView: View {
         case .window: return "从窗口列表中选择目标"
         case .screen: return "截取鼠标所在的屏幕"
         case .lastRegion: return "沿用上一次选区的位置与尺寸"
-        case .scrolling: return "逐屏采集并拼接向下滚动的内容"
+        case .scrolling: return "框选后向下滚动，回车复制长图"
         case .recording: return "设置屏幕、窗口、声音和画质"
         case .color: return "采样并复制 HEX 色值"
         }

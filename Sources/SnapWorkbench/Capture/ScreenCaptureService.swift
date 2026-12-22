@@ -13,7 +13,7 @@ enum ScreenCaptureService {
         try requirePermission()
         return try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
     }
-    static func capture(region: CGRect? = nil) async throws -> NSImage {
+    static func capture(region: CGRect? = nil, includeCursor: Bool? = nil) async throws -> NSImage {
         let screen = region.flatMap { rect in NSScreen.screens.max(by: { area($0.frame.intersection(rect)) < area($1.frame.intersection(rect)) }) } ?? NSScreen.underMouse
         let rect = (region ?? screen.frame).intersection(screen.frame)
         guard !rect.isNull, rect.width >= 1, rect.height >= 1 else { throw AppError.message("截图区域为空。") }
@@ -25,7 +25,7 @@ enum ScreenCaptureService {
         config.sourceRect = CaptureGeometry.sourceRect(region: rect, screen: screen.frame)
         config.width = max(1, Int((rect.width * screen.backingScaleFactor).rounded()))
         config.height = max(1, Int((rect.height * screen.backingScaleFactor).rounded()))
-        config.showsCursor = UserDefaults.standard.bool(forKey: "captureCursor")
+        config.showsCursor = includeCursor ?? UserDefaults.standard.bool(forKey: "captureCursor")
         config.captureResolution = .best
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         return NSImage(cgImage: image, size: rect.size)

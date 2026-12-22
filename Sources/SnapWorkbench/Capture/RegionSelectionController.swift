@@ -31,7 +31,7 @@ final class RegionSelectionController {
             windows = [CGRect(x: screen.frame.minX + rect.minX, y: NSScreen.screens[0].frame.maxY - screen.frame.minY - rect.maxY, width: rect.width, height: rect.height)]
         } else {
             for screen in NSScreen.screens {
-                snapshots.append((screen, try await ScreenCaptureService.capture(region: screen.frame)))
+                snapshots.append((screen, try await ScreenCaptureService.capture(region: screen.frame, includeCursor: mode == .scrolling ? false : nil)))
             }
             let visible = ScreenCaptureService.visibleWindows()
             windows = visible.map(\.frame); windowIDs = visible.map(\.id)
@@ -229,7 +229,7 @@ final class SelectionView: NSView, NSTextFieldDelegate {
         guard drag == nil, canvas?.hasDraft != true, !selection.isEmpty else { return }
         guard output != .scrolling || (tools.canScroll && !tools.hasEdits) else { NSSound.beep(); return }
         do {
-            guard let image = try canvas?.document.renderedImage() ?? crop() else { NSSound.beep(); return }
+            guard let image = try (output == .scrolling ? crop() : canvas?.document.renderedImage() ?? crop()) else { NSSound.beep(); return }
             onFinish?(Result(region: selection, image: image, output: output))
         } catch { NSSound.beep() }
     }
@@ -467,7 +467,7 @@ final class SelectionView: NSView, NSTextFieldDelegate {
             if showHints {
                 let action = (detectWindows ? "拖动框选 · 单击选窗口" : "拖动框选") + (onMultiple != nil ? " · ⇧ 多选" : "")
                 let hint = mode == .standard || mode == .demo || mode == .framed ? action + " · R RGB · G HEX · C 自定义 · Esc 取消" : action + " · 松开确认 · Esc 取消"
-                drawLabel(hint, at: CGPoint(x: 18, y: 18))
+                drawLabel(mode == .scrolling ? "框选要滚动的内容 · 松开后向下滚动 · 回车复制" : hint, at: CGPoint(x: 18, y: 18))
             }
             drawLoupe(at: pointer)
         }
