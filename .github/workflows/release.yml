@@ -6,6 +6,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      prepare_only:
+        description: Prepare verified signed files for manual publication without modifying a release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -150,7 +155,22 @@ jobs:
               raise SystemExit("Signed manifest does not match the verified source version/build")
           PYTHON
       - name: Publish DMG, ZIP and signed feed in this repository
+        id: publish
+        if: ${{ !inputs.prepare_only }}
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_SHA: ${{ steps.release.outputs.sha }}
         run: python3 scripts/publish-release.py --directory dist --sha "$RELEASE_SHA"
+      - name: Retain only signed release files for manual publication
+        if: ${{ (success() && inputs.prepare_only) || (failure() && steps.publish.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-${{ steps.release.outputs.tag }}
+          if-no-files-found: error
+          retention-days: 2
+          path: |
+            dist/SnapWorkbench-${{ steps.release.outputs.version }}-universal.dmg
+            dist/SnapWorkbench-${{ steps.release.outputs.version }}-universal.zip
+            dist/release.json
+            dist/SHA256SUMS
+            dist/appcast.xml

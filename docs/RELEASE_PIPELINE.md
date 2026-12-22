@@ -60,3 +60,13 @@ ZIP 是 Sparkle 更新包。appcast 中的版本/build、ZIP 长度及 Ed25519 �
 ## 仓库可见性与验证
 
 发布脚本不会更改仓库可见性。所有版本均核对标签、签名、清单、校验值和草稿下载。发布后，公开仓库逐项匿名回下载；私有仓库用 GitHub CLI 的已授权会话取回五个文件并逐字节比对，不向客户端写入任何凭据。
+
+## 上传受阻时保留签名产物
+
+如果发布步骤失败，工作流会将已经签名验证的五个文件保存为 `signed-vX.Y.Z`，保留两天。也可在 `main` 手动触发 `release.yml` 并勾选 `prepare_only`：仍然从已核对的版本标签构建和签名，但不创建或修改 Release。下载同一次运行的全部五个文件，检查版本、签名与校验值后，用有发布权限的本地 GitHub CLI 会话运行以下命令。不要混用不同构建的文件，不要改动已有的发布资源或标签。
+
+```sh
+gh run download RUN_ID -n signed-vX.Y.Z -D dist/vX.Y.Z
+python3 scripts/publish-release.py --directory dist/vX.Y.Z --validate-only
+python3 scripts/publish-release.py --directory dist/vX.Y.Z --sha "$(git rev-parse 'vX.Y.Z^{commit}')"
+```
