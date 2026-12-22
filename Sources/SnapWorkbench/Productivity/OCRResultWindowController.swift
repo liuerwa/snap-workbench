@@ -1,7 +1,30 @@
 import AppKit
+import SwiftUI
+import Translation
+
+@MainActor
+private final class TranslationState: ObservableObject {
+    @Published var text = ""
+    @Published var presented = false
+}
+
+@available(macOS 14.4, *)
+private struct TranslationButton: View {
+    @ObservedObject var state: TranslationState
+    var body: some View {
+        Button("翻译") { state.presented = true }
+            .disabled(state.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .translationPresentation(isPresented: $state.presented, text: state.text)
+    }
+}
 
 @MainActor
 final class OCRResultWindowController: NSWindowController, NSTextViewDelegate {
+    private let translation = TranslationState()
+    func showTranslation() {
+        guard !translation.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        DispatchQueue.main.async { [weak self] in self?.translation.presented = true }
+    }
     private let textView = NSTextView()
     private let statusLabel = NSTextField(labelWithString: "")
     var text: String { textView.string }
@@ -53,7 +76,11 @@ final class OCRResultWindowController: NSWindowController, NSTextViewDelegate {
         copy.bezelStyle = .rounded
         copy.bezelColor = SnapTheme.accentNS
         save.bezelStyle = .rounded
-        let buttons = NSStackView(views: [NSView(), save, copy])
+        let join = NSButton(title: "去除换行", target: self, action: #selector(joinLines))
+        let buttons = NSStackView(views: [NSView(), join, save, copy])
+        if #available(macOS 14.4, *) {
+            buttons.insertArrangedSubview(NSHostingView(rootView: TranslationButton(state: translation)), at: 1)
+        }
         buttons.orientation = .horizontal
         buttons.spacing = 10
         statusLabel.textColor = .secondaryLabelColor
@@ -86,9 +113,20 @@ final class OCRResultWindowController: NSWindowController, NSTextViewDelegate {
         updateStatus()
     }
 
+    func append(_ value: String) {
+        guard !value.isEmpty else { return }
+        textView.string += (textView.string.isEmpty ? "" : "\n") + value
+        textView.scrollToEndOfDocument(nil)
+        updateStatus()
+    }
     func textDidChange(_ notification: Notification) { updateStatus() }
     private func updateStatus() {
+        translation.text = textView.string
         statusLabel.stringValue = textView.string.isEmpty ? "未识别到文字，可在此编辑。" : "\(textView.string.count) 字，可编辑"
+    }
+    @objc private func joinLines() {
+        textView.insertText(textView.string.split(whereSeparator: \.isNewline).joined(separator: " "), replacementRange: NSRange(location: 0, length: textView.string.utf16.count))
+        updateStatus()
     }
     @objc private func copyText() { ProductivityWindowSupport.copy(text: textView.string) }
     @objc private func saveText() { if let window { ProductivityWindowSupport.save(text: textView.string, for: window) } }

@@ -84,6 +84,7 @@ final class RecordingSession {
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(options.fps))
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.showsCursor = options.showsCursor
+        if #available(macOS 15, *) { configuration.showMouseClicks = options.showClicks }
         configuration.queueDepth = 5
         configuration.scalesToFit = true
         configuration.capturesAudio = options.systemAudio
@@ -135,7 +136,7 @@ final class RecordingSession {
         try Task.checkCancellation()
         if mixAudio {
             let mixed = transaction.staging.deletingLastPathComponent()
-                .appendingPathComponent(".snap-mixed-\(UUID().uuidString).mov")
+                .appendingPathComponent(".snap-mixed-\(UUID().uuidString).\(transaction.destination.pathExtension)")
             defer { try? FileManager.default.removeItem(at: mixed) }
             try await exporter.export(asset: AVURLAsset(url: transaction.staging), to: mixed)
             try FileManager.default.removeItem(at: transaction.staging)

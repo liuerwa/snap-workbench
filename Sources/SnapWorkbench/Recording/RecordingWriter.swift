@@ -32,7 +32,7 @@ final class RecordingWriter: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptu
         fps = options.fps
         self.onFirstFrame = onFirstFrame
         self.onFailure = onFailure
-        writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        writer = try AVAssetWriter(outputURL: url, fileType: url.pathExtension.lowercased() == "mp4" ? .mp4 : .mov)
         video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: width, AVVideoHeightKey: height,

@@ -9,8 +9,16 @@ final class PinManager: NSObject {
     private var statusItem: NSStatusItem?
     private var nextNumber = 1
 
-    func pin(_ image: NSImage) {
+    var edit: ((NSImage, @escaping (NSImage) -> Void) -> Void)?
+    @objc func toggleAll() {
+        let hide = pins.values.contains { $0.window?.isVisible == true }
+        for pin in pins.values {
+            if hide { pin.window?.orderOut(nil) } else { pin.window?.orderFrontRegardless() }
+        }
+    }
+    func pin(_ image: NSImage, remember: Bool = true) {
         guard image.bitmapCGImage != nil, image.size.width > 0, image.size.height > 0 else { return }
+        if remember { HistoryStore.pins.add(image: image) }
         ensureRecoveryMenu()
         let id = UUID()
         let controller = PinWindowController(image: image, title: "贴图 \(nextNumber)") { [weak self] in
@@ -41,6 +49,8 @@ final class PinManager: NSObject {
         let recover = NSMenuItem(title: "恢复全部贴图交互并移回屏幕", action: #selector(unlockAll), keyEquivalent: "")
         recover.target = self
         menu.addItem(recover)
+        let toggle = NSMenuItem(title: "隐藏 / 显示全部贴图", action: #selector(toggleAll), keyEquivalent: "")
+        toggle.target = self; menu.addItem(toggle)
         menu.addItem(.separator())
         for controller in pins.values.sorted(by: { $0.pinTitle.localizedStandardCompare($1.pinTitle) == .orderedAscending }) {
             let item = NSMenuItem(title: controller.pinTitle, action: nil, keyEquivalent: "")
@@ -109,7 +119,7 @@ private final class PinPanel: NSPanel {
 private final class PinWindowController: NSWindowController, NSWindowDelegate {
     let pinTitle: String
     var onStateChange: (() -> Void)?
-    private let image: NSImage
+    private var image: NSImage
     private let onClose: () -> Void
     private var isLocked = false
 
@@ -131,7 +141,7 @@ private final class PinWindowController: NSWindowController, NSWindowDelegate {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true
+        panel.hasShadow = !UserDefaults.standard.bool(forKey: "pinNoShadow")
         panel.isMovableByWindowBackground = false
         super.init(window: panel)
         panel.delegate = self
@@ -142,6 +152,10 @@ private final class PinWindowController: NSWindowController, NSWindowDelegate {
         view.toolTip = "拖动移动，滚轮缩放，右键管理；菜单栏“贴图”可恢复鼠标穿透"
         view.owner = self
         panel.contentView = view
+        view.wantsLayer = true; view.layer?.masksToBounds = true
+        view.layer?.cornerRadius = UserDefaults.standard.double(forKey: "pinRadius")
+        if UserDefaults.standard.bool(forKey: "pinBorder") { toggleBorder() }
+        if UserDefaults.standard.bool(forKey: "pinLocalSpace") { toggleDesktop() }
     }
 
     required init?(coder: NSCoder) { fatalError("不支持从归档创建贴图窗口") }
@@ -156,6 +170,7 @@ private final class PinWindowController: NSWindowController, NSWindowDelegate {
         }
         add("恢复交互并移回屏幕", #selector(restoreInteraction))
         menu.addItem(.separator())
+        add("标注…（编辑后点贴图更新）", #selector(editPin))
         add("复制图片", #selector(copyImage))
         add("保存图片…", #selector(saveImage))
         let opacityItem = NSMenuItem(title: "透明度", action: nil, keyEquivalent: "")
@@ -169,6 +184,10 @@ private final class PinWindowController: NSWindowController, NSWindowDelegate {
         }
         opacityItem.submenu = opacityMenu
         menu.addItem(opacityItem)
+        add("阴影", #selector(toggleShadow), state: window?.hasShadow == true)
+        add("边框", #selector(toggleBorder), state: (window?.contentView?.layer?.borderWidth ?? 0) > 0)
+        add("圆角", #selector(toggleRadius), state: (window?.contentView?.layer?.cornerRadius ?? 0) > 0)
+        add("在所有桌面显示", #selector(toggleDesktop), state: window?.collectionBehavior.contains(.canJoinAllSpaces) == true)
         add("锁定位置和缩放", #selector(toggleLock), state: isLocked)
         add("鼠标穿透（从菜单栏恢复）", #selector(togglePassthrough), state: window?.ignoresMouseEvents ?? false)
         menu.addItem(.separator())
@@ -204,6 +223,29 @@ private final class PinWindowController: NSWindowController, NSWindowDelegate {
         onStateChange?()
     }
 
+    @objc private func editPin() {
+        PinManager.shared.edit?(image) { [weak self] updated in
+            guard let self else { return }
+            self.image = updated
+            (self.window?.contentView as? NSImageView)?.image = updated
+            HistoryStore.pins.add(image: updated)
+        }
+    }
+    @objc private func toggleShadow() { window?.hasShadow.toggle(); onStateChange?() }
+    @objc private func toggleBorder() {
+        guard let layer = window?.contentView?.layer else { return }
+        layer.borderWidth = layer.borderWidth > 0 ? 0 : 2; layer.borderColor = NSColor.systemBlue.cgColor; onStateChange?()
+    }
+    @objc private func toggleRadius() {
+        guard let layer = window?.contentView?.layer else { return }
+        layer.cornerRadius = layer.cornerRadius > 0 ? 0 : 12; window?.invalidateShadow(); onStateChange?()
+    }
+    @objc private func toggleDesktop() {
+        guard let window else { return }
+        if window.collectionBehavior.contains(.canJoinAllSpaces) { window.collectionBehavior.remove(.canJoinAllSpaces) }
+        else { window.collectionBehavior.insert(.canJoinAllSpaces) }
+        onStateChange?()
+    }
     @objc private func copyImage() { ImageFileService.copy(image) }
     @objc private func saveImage() {
         NSApp.activate(ignoringOtherApps: true)

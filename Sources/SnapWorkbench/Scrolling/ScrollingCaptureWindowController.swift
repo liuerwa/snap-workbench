@@ -79,6 +79,7 @@ final class ScrollingCaptureWindowController: NSWindowController, NSWindowDelega
     private let skipQueuedButton = NSButton(title: "跳过排队首张", target: nil, action: nil)
     private let applyButton = NSButton(title: "按此重叠接入", target: nil, action: nil)
     private let discardButton = NSButton(title: "丢弃待接入帧", target: nil, action: nil)
+    private let automatic = NSButton(checkboxWithTitle: "自动向下滚动（移出选区暂停）", target: nil, action: nil)
     private let intervalPopup = NSPopUpButton()
     private let overlapSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
     private let headerSlider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
@@ -188,7 +189,7 @@ final class ScrollingCaptureWindowController: NSWindowController, NSWindowDelega
         if isManualMode {
             stack.addArrangedSubview(row([startButton, pauseButton, finishButton, undoButton]))
         } else {
-            stack.addArrangedSubview(row([startButton, pauseButton, finishButton]))
+            stack.addArrangedSubview(row([startButton, pauseButton, finishButton, automatic]))
             intervalPopup.addItems(withTitles: ["0.8 秒", "1.2 秒", "2 秒"])
             intervalPopup.selectItem(at: 1)
             stack.addArrangedSubview(row([grabButton, undoButton, NSTextField(labelWithString: "采样间隔"), intervalPopup]))
@@ -291,15 +292,39 @@ final class ScrollingCaptureWindowController: NSWindowController, NSWindowDelega
         if !importQueue.isEmpty { importNextFiles(); return }
         guard !isManualMode else { return }
         guard validRegion else { report("截图区域无效，请重新选择区域；也可使用手动图片拼接。", failure: true); return }
+        let auto = automatic.state == .on
+        if auto && !CGPreflightPostEventAccess() {
+            _ = CGRequestPostEventAccess()
+            report("自动滚动需要辅助功能权限。请授权后重试，或取消勾选使用手动滚动。", failure: true)
+            return
+        }
         let id = beginWork(running: true)
-        report("2 秒后开始采样，请在目标窗口缓慢向下滚动。")
+        report(auto ? "请在 2 秒内将光标移到选区内，移出即可暂停。" : "2 秒后开始采样，请在目标窗口缓慢向下滚动。")
         workTask = Task { [weak self] in
             guard let self else { return }
             do {
                 try await Task.sleep(nanoseconds: 2_000_000_000)
+                var target: Int?
+                var duplicates = 0
                 while !Task.isCancelled, self.jobID == id, !self.isClosed {
+                    let previousCount = self.snapshot?.count ?? 0
                     let shouldContinue = try await self.captureFrame(id: id)
                     guard shouldContinue else { break }
+                    if auto, let region = self.region {
+                        duplicates = previousCount == self.snapshot?.count ? duplicates + 1 : 0
+                        if duplicates >= 2 { self.report("画面不再变化，已暂停，可完成长截图。"); break }
+                        let mouse = NSEvent.mouseLocation
+                        let window = NSWindow.windowNumber(at: mouse, belowWindowWithWindowNumber: 0)
+                        guard region.contains(mouse), window > 0, window != self.window?.windowNumber,
+                              target == nil || target == window, CGPreflightPostEventAccess(),
+                              let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                                  wheel1: -Int32(max(1, min(600, region.height * 0.46))), wheel2: 0, wheel3: 0) else {
+                            self.report("光标离开选区、目标窗口变化或权限不可用，已暂停。"); break
+                        }
+                        target = window
+                        wheel.location = CGPoint(x: mouse.x, y: NSScreen.screens[0].frame.maxY - mouse.y)
+                        wheel.post(tap: .cghidEventTap)
+                    }
                     let seconds = [0.8, 1.2, 2.0][max(0, self.intervalPopup.indexOfSelectedItem)]
                     try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
                 }
@@ -579,6 +604,7 @@ final class ScrollingCaptureWindowController: NSWindowController, NSWindowDelega
         skipQueuedButton.isEnabled = !isClosed && !isWorking && !importQueue.isEmpty
         applyButton.isEnabled = !isClosed && !isWorking && pending
         discardButton.isEnabled = !isClosed && !isWorking && pending
+        automatic.isEnabled = !isWorking && !isClosed
         intervalPopup.isHidden = isManualMode
         intervalPopup.isEnabled = !isManualMode && !isWorking
         for slider in [overlapSlider, headerSlider, footerSlider] { slider.isEnabled = !isWorking && pending && !isClosed }

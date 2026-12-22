@@ -3,10 +3,14 @@ import AppKit
 /// All annotation geometry is in image points, with the origin at the top left.
 /// Pixel conversion happens only at export, independently on each axis.
 enum AnnotationTool: String, CaseIterable {
-    case select, rectangle, ellipse, arrow, pen, text, number, mosaic, redact
+    case select, rectangle, ellipse, line, arrow, pen, text, number, mosaic, redact, highlight, spotlight, magnifier
 
     var title: String {
         switch self {
+        case .line: return "直线"
+        case .highlight: return "高亮"
+        case .spotlight: return "聚光灯"
+        case .magnifier: return "放大镜"
         case .select: return "选择"
         case .rectangle: return "矩形"
         case .ellipse: return "椭圆"
@@ -22,6 +26,10 @@ enum AnnotationTool: String, CaseIterable {
 
 struct AnnotationStyle {
     var color: NSColor = .systemRed
+    var opacity: CGFloat = 1
+    var doubleArrow = false
+    var dashed = false
+    var softMosaic = false
     var lineWidth: CGFloat = 3
     var fontSize: CGFloat = 24
     /// In image points, so Retina exports use correspondingly larger pixel blocks.
@@ -88,7 +96,7 @@ struct Annotation {
     func hitTest(_ point: CGPoint, tolerance: CGFloat = 6) -> Bool {
         let padding = max(tolerance, style.lineWidth / 2)
         switch tool {
-        case .arrow:
+        case .line, .arrow:
             return Self.distance(point, to: start, end) <= max(padding, style.lineWidth * 2)
         case .pen:
             if points.count == 1 { return hypot(point.x - points[0].x, point.y - points[0].y) <= padding }
@@ -138,6 +146,18 @@ final class AnnotationDocument {
         let size = image.size
         imageSize = CGSize(width: size.width.isFinite && size.width > 0 ? size.width : CGFloat(source.width),
                            height: size.height.isFinite && size.height > 0 ? size.height : CGFloat(source.height))
+    }
+
+    /// Re-cropping changes the top-left origin. Keep edits attached to the same screen pixels,
+    /// including edits that are currently undone or temporarily outside the crop.
+    func recropped(to image: NSImage, from old: CGRect, to new: CGRect) throws -> AnnotationDocument {
+        let result = try AnnotationDocument(image: image)
+        let delta = CGSize(width: old.minX - new.minX, height: new.maxY - old.maxY)
+        func shifted(_ state: [Annotation]) -> [Annotation] { state.map { $0.translated(by: delta) } }
+        result.annotations = shifted(annotations)
+        result.undoStates = undoStates.map(shifted)
+        result.redoStates = redoStates.map(shifted)
+        return result
     }
 
     var canUndo: Bool { !undoStates.isEmpty }

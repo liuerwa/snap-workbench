@@ -1,6 +1,8 @@
 # 版本更新与安装包发布
 
-唯一活跃仓库为公开的 `liuerwa/snap-workbench`，统一维护源码、GitHub Releases DMG/ZIP 和 Sparkle feed。`v0.2.2 / build 4` 用于单仓库迁移；实际构建、发布和升级验证记录见 [VERIFICATION.md](VERIFICATION.md)。
+> **私有仓库下载**：请在浏览器登录有仓库访问权限的 GitHub 账号，再从 Releases 下载 DMG 或 ZIP，退出旧版后手动替换。仓库私有时 Sparkle 无法匿名访问更新源；下文的自动升级流程仅在更新源可公开访问时适用。
+
+唯一活跃仓库为 `liuerwa/snap-workbench`，统一维护源码、GitHub Releases DMG/ZIP 和 Sparkle feed。`v0.2.2 / build 4` 用于单仓库迁移；实际构建、发布和升级验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 - 固定下载入口：<https://github.com/liuerwa/snap-workbench/releases/latest>
 - 固定更新源：<https://github.com/liuerwa/snap-workbench/releases/latest/download/appcast.xml>
@@ -16,10 +18,10 @@
 
 ## 准备新版本
 
-在公开仓库的干净 `main` 工作区执行下一个版本命令，例如：
+在仓库的干净 `main` 工作区执行下一个版本命令，例如：
 
 ```sh
-./scripts/release.sh 0.2.3
+./scripts/release.sh 0.3.1
 ```
 
 后续仍用 `./scripts/release.sh X.Y.Z`。脚本要求新版本大于当前版本，递增 build，更新 `Resources/Release.json` 与 Info.plist，运行测试，创建版本提交及 `vX.Y.Z` 标签，然后原子推送 main 与标签。首次迁移版本为 `0.2.2 / build 4`；后续不要提前手工递增后再由脚本重复递增。该命令会提交并推送版本，仅在准备正式发布时运行。
@@ -48,3 +50,7 @@
 唯一需要配置的发布 secret 为 `SPARKLE_PRIVATE_KEY`，存放在 `liuerwa/snap-workbench`；`github.token` 由 Actions 自动提供。移除旧 `RELEASE_DEPLOY_KEY`、部署公钥及 relay 配置，不需要跨仓库令牌。应用仅内嵌 `Resources/SparklePublicKey.txt`，私钥不进入源码、应用或下载包；继续安全备份原私钥，避免中断升级链。
 
 发布前检查 universal 架构、包签名、框架与文件权限、版本/build、新更新源和五个资源的校验值。迁移还需用实际安装的 `0.2.0` 验证旧源 → 主仓库 ZIP → 原生安装重启 → 新源的完整路径。自动化测试不能替代真实升级或 Gatekeeper 行为验证；流水线约定见 [RELEASE_PIPELINE.md](RELEASE_PIPELINE.md)，实测记录见 [VERIFICATION.md](VERIFICATION.md)。
+
+## 仓库可见性与验证
+
+发布脚本不会更改仓库可见性。所有版本均核对标签、签名、清单、校验值和草稿下载。发布后，公开仓库逐项匿名回下载；私有仓库用 GitHub CLI 的已授权会话取回五个文件并逐字节比对，不向客户端写入任何凭据。

@@ -321,3 +321,56 @@ private struct RecordingSyntheticMovie {
         return 2 * hypot(real, imaginary) / Double(count)
     }
 }
+
+import ImageIO
+
+extension RecordingMediaIntegrationTests {
+    @Test @MainActor func animatedGIFRespectsTrimScaleFrameCountAndCancellation() async throws {
+        let fixture = try await RecordingSyntheticMovie.make()
+        defer { fixture.remove() }
+        let url = fixture.directory.appendingPathComponent("trim.gif")
+        let range = try RecordingTrimRange(start: 1, end: 2, assetDuration: 3)
+        try await GIFExporter.export(source: fixture.video, destination: url, range: range, scale: 0.5, fps: 5) { _ in }
+        let image = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+        #expect(CGImageSourceGetCount(image) == 5)
+        let frame = try #require(CGImageSourceCreateImageAtIndex(image, 0, nil))
+        #expect(frame.width == 160 && frame.height == 90)
+        let color = try RecordingSyntheticMovie.centerPixel(frame)
+        #expect(color[1] > color[0] + 100)
+        let saved = try Data(contentsOf: url)
+        let task = Task {
+            try await GIFExporter.export(source: fixture.video, destination: url, range: range, scale: 1, fps: 10) { _ in }
+        }
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(try Data(contentsOf: url) == saved)
+    }
+
+    @Test @MainActor func audioOnlyMemoEncodesRealPcmAndSkipsPausedSamples() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("recorded.m4a")
+        let tone = folder.appendingPathComponent("tone.caf")
+        try RecordingSyntheticMovie.writeTone(to: tone, frequency: 440)
+        let asset = AVURLAsset(url: tone)
+        let tracks = try await asset.loadTracks(withMediaType: .audio)
+        let track = try #require(tracks.first)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMIsFloatKey: true, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsNonInterleaved: true])
+        reader.add(output); try #require(reader.startReading())
+        let session = SystemAudioMemo(url: url) { Issue.record("Failed to encode audio") }
+        while let sample = output.copyNextSampleBuffer() {
+            session.setPaused(true); session.consume(sample)
+            session.setPaused(false); session.consume(sample)
+        }
+        try await session.stop()
+        #expect(abs(session.duration - 3) < 0.1)
+        let result = AVURLAsset(url: url)
+        let audio = try await result.loadTracks(withMediaType: .audio)
+        let video = try await result.loadTracks(withMediaType: .video)
+        #expect(audio.count == 1 && video.isEmpty)
+        #expect(abs(try await result.load(.duration).seconds - 3) < 0.1)
+    }
+}

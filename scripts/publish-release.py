@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish signed installer assets directly in the public source repository."""
+"""Publish signed installer assets directly in the source repository without changing visibility."""
 import argparse
 import subprocess
 import tempfile
@@ -170,7 +170,8 @@ def verify_public_eventually(directory, data, uploads):
 def publish(directory, source_sha):
     require(re.fullmatch(r'[0-9a-f]{40}', source_sha), 'Expected a full source commit SHA')
     data, uploads = validate(directory, REPOSITORY)
-    require(api('')['private'] is False, 'Distribution repository must be public')
+    private = api('').get('private')
+    require(type(private) is bool, 'Cannot determine repository visibility')
     target = api(f"git/ref/tags/{data['tag']}")['object']
     for _ in range(5):
         if target['type'] != 'tag':
@@ -182,15 +183,21 @@ def publish(directory, source_sha):
     if release is not None and not release['draft']:
         require(not release['prerelease'], 'Existing release is a prerelease')
         verify_existing(release, directory, uploads, complete=True)
-        verify_public_eventually(directory, data, uploads)
+        if not private:
+            verify_public_eventually(directory, data, uploads)
         print(f'Already published and verified {tag}')
         return
     assert_newer(data)
+    update_note = ("仓库为私有。请登录有仓库权限的 GitHub 账号下载，退出旧版后手动替换应用。匿名自动更新不可用。" if private else
+                   "旧版应用可通过检查更新升级；录音、录屏或导出期间会推迟安装。")
     notes = (
-        f"SnapWorkbench {data['version']}（build {data['build']}），支持截图、标注、贴图、OCR、长截图、录屏及应用内更新。\n\n"
+        f"SnapWorkbench {data['version']}（build {data['build']}），所有功能免费，无需账号或订阅。\n\n"
+        "- 截图：冻结选区内标注、Shift 多窗口合成、自动滚动长图、带壳截图与自定义保存动作。\n"
+        "- 效率：贴图库、多色域取色、二维码与连续 OCR、系统翻译（macOS 14.4+）。\n"
+        "- 音视频：独立 M4A 录音、MOV/MP4 录屏、点击效果（macOS 15+）与 GIF 裁剪导出。\n\n"
         f"**[下载 DMG 安装包](https://github.com/{REPOSITORY}/releases/download/{tag}/SnapWorkbench-{data['version']}-universal.dmg)**\n\n"
         "打开 DMG，把 `SnapWorkbench.app` 拖入 `Applications（应用程序）`，然后从应用程序中打开。支持 macOS 14 及以上、Apple Silicon 和 Intel。\n\n"
-        "源码、安装包和更新源已统一在本仓库。旧版应用可通过检查更新升级，安装后会重启；录屏或导出期间会推迟安装。\n\n"
+        f"{update_note}\n\n"
         "当前包采用 ad-hoc 签名，尚未通过 Apple 公证。首次打开可能需要按 macOS「隐私与安全性」中的提示确认。"
     )
     if release is None:
@@ -220,7 +227,10 @@ def publish(directory, source_sha):
     assert_newer(data)
     published = api(f'releases/{release_id}', method='PATCH', payload={'draft': False, 'make_latest': 'true'})
     require(not published['draft'], 'Release remains a draft')
-    verify_public_eventually(directory, data, uploads)
+    if private:
+        verify_existing(published, directory, uploads, complete=True)
+    else:
+        verify_public_eventually(directory, data, uploads)
     print(f'Published and verified {tag} in {REPOSITORY}')
 
 

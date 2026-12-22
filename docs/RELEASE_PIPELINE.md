@@ -1,10 +1,12 @@
 # 单仓库发布流水线
 
-唯一活跃仓库是公开的 `liuerwa/snap-workbench`，同时承载源码、DMG/ZIP、Sparkle feed 和发布工作流。单仓库迁移版本为 `v0.2.2 / build 4`；实际验证结果记录在 VERIFICATION.md。
+> **私有仓库下载**：请在浏览器登录有仓库访问权限的 GitHub 账号，再从 Releases 下载 DMG 或 ZIP，退出旧版后手动替换。仓库私有时 Sparkle 无法匿名访问更新源；下文的自动升级流程仅在更新源可公开访问时适用。
+
+唯一活跃仓库是 `liuerwa/snap-workbench`，同时承载源码、DMG/ZIP、Sparkle feed 和发布工作流。单仓库迁移版本为 `v0.2.2 / build 4`；实际验证结果记录在 VERIFICATION.md。
 
 | 用途 | 地址 |
 | --- | --- |
-| 源码及发布工作流 | `liuerwa/snap-workbench`（公开） |
+| 源码及发布工作流 | `liuerwa/snap-workbench` |
 | 固定下载入口 | `https://github.com/liuerwa/snap-workbench/releases/latest` |
 | Sparkle 更新源 | `https://github.com/liuerwa/snap-workbench/releases/latest/download/appcast.xml` |
 
@@ -34,7 +36,7 @@
 
 ZIP 是 Sparkle 更新包。appcast 中的版本/build、ZIP 长度及 Ed25519 签名必须与实际产物一致；ZIP 和 feed 都用原 Sparkle 私钥签名，应用继续内嵌对应公钥和原 bundle ID。`0.2.2` 的内嵌 feed 必须是主仓库的新地址。原生 Sparkle 负责安装与重启，录屏/视频导出结束后再安装。
 
-`release.json` 记录 version、build、tag、repository 和 assets；迁移值为 `0.2.2`、`4`、`v0.2.2`、`liuerwa/snap-workbench`。assets 列出 DMG、ZIP、appcast 与 SHA256SUMS，不包含 manifest 自身。`SHA256SUMS` 覆盖 DMG、ZIP、appcast 和 release.json，不包含自身。GitHub 自动生成的源码归档来自同一公开源码仓库。
+`release.json` 记录 version、build、tag、repository 和 assets；迁移值为 `0.2.2`、`4`、`v0.2.2`、`liuerwa/snap-workbench`。assets 列出 DMG、ZIP、appcast 与 SHA256SUMS，不包含 manifest 自身。`SHA256SUMS` 覆盖 DMG、ZIP、appcast 和 release.json，不包含自身。GitHub 自动生成的源码归档来自同一源码仓库。
 
 版本和 build 必须递增。`v0.2.0` 的标签及已发布资源不可变，迁移通过新增 `v0.2.2 / build 4` 完成。不要覆盖已发布安装包、修改历史标签或复用版本/build；失败草稿需核对现有资源字节后再恢复，若产物改变则准备更高版本。
 
@@ -54,3 +56,7 @@ ZIP 是 Sparkle 更新包。appcast 中的版本/build、ZIP 长度及 Ed25519 �
 迁移完成的依据是主仓库公开、同仓库标签发布成功、五个资源可公开下载、新 feed 与内嵌地址一致，以及旧入口兼容 feed 的版本、签名和下载指向验证通过。当前单仓库流程已在 `v0.2.2` 成功执行，旧仓库已发布兼容 feed 并归档。实际验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 当前仍采用 ad-hoc 签名，尚无 Developer ID 签名或 Apple 公证；Sparkle 签名不消除首次启动的 Gatekeeper 限制。安装、版本命令与维护说明见 [RELEASING.md](RELEASING.md)。
+
+## 仓库可见性与验证
+
+发布脚本不会更改仓库可见性。所有版本均核对标签、签名、清单、校验值和草稿下载。发布后，公开仓库逐项匿名回下载；私有仓库用 GitHub CLI 的已授权会话取回五个文件并逐字节比对，不向客户端写入任何凭据。

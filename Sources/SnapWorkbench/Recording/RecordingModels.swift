@@ -36,6 +36,7 @@ struct RecordingOptions {
     var fps = 30
     var quality: RecordingQuality = .balanced
     var showsCursor = true
+    var showClicks = false
     var systemAudio = false
     var microphone = false
 }

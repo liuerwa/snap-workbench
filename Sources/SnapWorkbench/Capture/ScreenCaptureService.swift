@@ -30,6 +30,36 @@ enum ScreenCaptureService {
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         return NSImage(cgImage: image, size: rect.size)
     }
+    /// Core Graphics returns front-to-back order; skip menu extras, desktop and our own windows.
+    static func visibleWindows() -> [(id: CGWindowID, frame: CGRect)] {
+        let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return rows.compactMap { row in
+            guard row[kCGWindowLayer as String] as? Int == 0,
+                  row[kCGWindowOwnerPID as String] as? Int32 != ProcessInfo.processInfo.processIdentifier,
+                  (row[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let info = row[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: info), frame.width > 40, frame.height > 40 else { return nil }
+            guard let id = row[kCGWindowNumber as String] as? CGWindowID else { return nil }
+            return (id, frame)
+        }
+    }
+    static func capture(ids: [CGWindowID], screen: NSScreen, region: CGRect) async throws -> NSImage {
+        let content = try await content()
+        let chosen = content.windows.filter { ids.contains($0.windowID) && $0.owningApplication?.processID != ProcessInfo.processInfo.processIdentifier }
+        guard !ids.isEmpty, chosen.count == ids.count, let display = content.displays.first(where: { $0.displayID == screen.displayID }) else {
+            throw AppError.message("所选窗口已关闭或屏幕发生变化，请重新选择。")
+        }
+        let filter = SCContentFilter(display: display, including: chosen)
+        let config = SCStreamConfiguration()
+        config.backgroundColor = CGColor.clear
+        config.ignoreShadowsDisplay = true
+        config.showsCursor = UserDefaults.standard.bool(forKey: "captureCursor")
+        config.sourceRect = CaptureGeometry.sourceRect(region: region, screen: screen.frame)
+        config.width = Int((region.width * screen.backingScaleFactor).rounded())
+        config.height = Int((region.height * screen.backingScaleFactor).rounded())
+        let bitmap = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        return NSImage(cgImage: bitmap, size: region.size)
+    }
     static func windows() async throws -> [SCWindow] {
         let available = try await content()
         return available.windows.filter { $0.owningApplication?.processID != ProcessInfo.processInfo.processIdentifier && $0.frame.width > 40 && $0.frame.height > 40 && $0.windowLayer == 0 }

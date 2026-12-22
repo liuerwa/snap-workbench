@@ -14,9 +14,11 @@ final class AnnotationCanvasView: NSView {
     var onExport: ((ImageAction) -> Void)?
     var onZoomRequest: ((CGFloat?) -> Void)?
     var onEscape: (() -> Void)?
+    var onStyleChange: ((AnnotationStyle) -> Void)?
     var onError: ((Error) -> Void)?
     private var rendered: NSImage?
     private var draft: Annotation?
+    var hasDraft: Bool { draft != nil }
     private var moving: Annotation?
     private var dragOrigin: CGPoint?
 
@@ -63,6 +65,11 @@ final class AnnotationCanvasView: NSView {
         dragOrigin = nil
         if let id = selectedID, !document.annotations.contains(where: { $0.id == id }) { selectedID = nil }
         rebuildPreview()
+    }
+
+    func clearSelection() {
+        selectedID = nil
+        needsDisplay = true
     }
 
     func updateSelectedStyle(_ update: (inout AnnotationStyle) -> Void) {
@@ -176,6 +183,10 @@ final class AnnotationCanvasView: NSView {
             draft = moving.translated(by: CGSize(width: dx, height: dy))
         } else if var current = draft {
             current.end = point
+            if event.modifierFlags.contains(.shift), [.line, .arrow].contains(current.tool) {
+                if abs(point.x - origin.x) > abs(point.y - origin.y) { current.end.y = origin.y }
+                else { current.end.x = origin.x }
+            }
             if current.tool == .pen {
                 let last = current.points.last ?? origin
                 if hypot(point.x - last.x, point.y - last.y) >= 0.5 / zoom { current.points.append(point) }
@@ -200,7 +211,7 @@ final class AnnotationCanvasView: NSView {
             let minimum = 2 / zoom
             let valid: Bool
             switch current.tool {
-            case .rectangle, .ellipse, .mosaic, .redact:
+            case .rectangle, .ellipse, .mosaic, .redact, .highlight, .spotlight, .magnifier:
                 valid = current.rect.width >= minimum && current.rect.height >= minimum
             case .pen: valid = true
             default: valid = hypot(current.end.x - current.start.x, current.end.y - current.start.y) >= minimum
@@ -226,6 +237,7 @@ final class AnnotationCanvasView: NSView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder is NSTextView { return super.performKeyEquivalent(with: event) }
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard modifiers.contains(.command), !modifiers.contains(.control), !modifiers.contains(.option) else {
             return super.performKeyEquivalent(with: event)
@@ -253,6 +265,21 @@ final class AnnotationCanvasView: NSView {
         case 53: cancelOperation(nil)
         default: super.keyDown(with: event)
         }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let selectedID, let mark = document.annotations.first(where: { $0.id == selectedID }),
+              event.scrollingDeltaY != 0, event.momentumPhase.isEmpty else { super.scrollWheel(with: event); return }
+        let point = imagePoint(from: convert(event.locationInWindow, from: nil))
+        let alpha = mark.hitTest(point) && mark.tool != .redact && mark.tool != .mosaic
+        let delta = max(-2, min(2, event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.1 : 1)))
+        updateSelectedStyle { style in
+            if alpha { style.opacity = min(1, max(0.05, style.opacity + delta * 0.05)) }
+            else if mark.tool == .text || mark.tool == .number { style.fontSize = min(120, max(8, style.fontSize + delta)) }
+            else if mark.tool == .mosaic { style.mosaicBlockSize = min(60, max(3, style.mosaicBlockSize + delta)) }
+            else { style.lineWidth = min(40, max(0.5, style.lineWidth + delta)) }
+        }
+        onStyleChange?(style)
     }
 
     override func magnify(with event: NSEvent) { onZoomRequest?(zoom * (1 + event.magnification)) }

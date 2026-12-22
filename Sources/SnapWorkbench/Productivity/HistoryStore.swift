@@ -11,6 +11,8 @@ struct HistoryEntry: Identifiable, Equatable {
 @MainActor
 final class HistoryStore {
     static let shared = HistoryStore()
+    static let pins = HistoryStore(directoryURL: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("SnapWorkbench/Pins", isDirectory: true), enabledPreference: "pinHistoryEnabled")
     static let enabledKey = "historyEnabled"
     static let didChangeNotification = Notification.Name("SnapWorkbench.HistoryStore.didChange")
 
@@ -18,20 +20,22 @@ final class HistoryStore {
     let maximumCount: Int
     private(set) var entries: [HistoryEntry] = []
     private(set) var lastError: String?
+    private let enabledPreference: String
     private let defaults: UserDefaults
     private let fileManager: FileManager
 
     var isEnabled: Bool {
-        get { defaults.bool(forKey: Self.enabledKey) }
+        get { defaults.bool(forKey: enabledPreference) }
         set {
-            defaults.set(newValue, forKey: Self.enabledKey)
+            defaults.set(newValue, forKey: enabledPreference)
             notifyChange()
         }
     }
 
     /// An injectable directory and defaults suite keep tests out of the user's history.
     init(directoryURL: URL? = nil, defaults: UserDefaults = .standard,
-         maximumCount: Int = 100, fileManager: FileManager = .default) {
+         maximumCount: Int = 100, fileManager: FileManager = .default, enabledPreference: String = "historyEnabled") {
+        self.enabledPreference = enabledPreference
         self.defaults = defaults
         self.maximumCount = max(1, maximumCount)
         self.fileManager = fileManager

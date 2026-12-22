@@ -45,7 +45,12 @@ struct RecordingFileTransaction {
 final class RecordingVideoExporter {
     private(set) var activeSession: AVAssetExportSession?
     var progress: Float { activeSession?.progress ?? 0 }
-    func cancel() { activeSession?.cancelExport() }
+    private var cancellationRequested = false
+    func cancel() {
+        guard let session = activeSession, !cancellationRequested else { return }
+        cancellationRequested = true
+        session.cancelExport()
+    }
 
     static func validate(_ url: URL) async throws -> Double {
         guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) > 0 else {
@@ -90,16 +95,29 @@ final class RecordingVideoExporter {
             }
         }
         try Task.checkCancellation()
-        activeSession = session
-        defer { activeSession = nil }
-        // Local SDK's swiftinterface declares this async overlay back-deployed to macOS 10.15.
-        // It wraps exportAsynchronously and cancellation; no macOS 15-only recording API is used.
-        try await session.export(to: url, as: fileType)
+        // Register the completion handler before publishing the session to callers.
+        // Otherwise a quick Cancel can race the start of the async AVFoundation overlay.
+        let sessionID = ObjectIdentifier(session)
+        session.outputURL = url
+        session.outputFileType = fileType
+        defer { activeSession = nil; cancellationRequested = false }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                session.exportAsynchronously { done.resume() }
+                activeSession = session
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                if let self, let activeSession, ObjectIdentifier(activeSession) == sessionID { cancel() }
+            }
+        }
+        if cancellationRequested || session.status == .cancelled { throw CancellationError() }
         guard session.status == .completed else {
             throw session.error ?? RecordingFailure.message("视频导出未完成。")
         }
         try Task.checkCancellation()
         _ = try await Self.validate(url)
+        if cancellationRequested { throw CancellationError() }
     }
 
     func trim(source: URL, destination: URL, range: RecordingTrimRange) async throws {

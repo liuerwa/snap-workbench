@@ -47,7 +47,12 @@ enum AnnotationRenderer {
         for annotation in annotations {
             context.saveGState()
             context.clip(to: imageRect)
-            if annotation.tool == .mosaic {
+            if annotation.tool != .redact && annotation.tool != .mosaic {
+                context.setAlpha(max(0.05, min(1, annotation.style.opacity)))
+            }
+            if annotation.tool == .magnifier {
+                try magnify(annotation, context: context, imageSize: imageSize, scaleX: scaleX, scaleY: scaleY)
+            } else if annotation.tool == .mosaic {
                 try drawMosaic(annotation, context: context, imageSize: imageSize,
                                scaleX: scaleX, scaleY: scaleY)
             } else if annotation.tool == .redact {
@@ -105,12 +110,26 @@ enum AnnotationRenderer {
         small.interpolationQuality = .high
         small.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
         guard let mosaic = small.makeImage() else { throw AnnotationRenderError.allocationFailed }
-        context.interpolationQuality = .none
+        context.interpolationQuality = a.style.softMosaic ? .high : .none
         // Cover the full integral pixel region, including fractional logical edges.
         let target = CGRect(x: pixels.minX / scaleX, y: pixels.minY / scaleY,
                             width: pixels.width / scaleX, height: pixels.height / scaleY)
         context.setBlendMode(.copy)
         drawImage(mosaic, in: target, context: context)
+    }
+
+    // Read only the composite so a lens placed over a redaction cannot reveal its source.
+    private static func magnify(_ a: Annotation, context: CGContext, imageSize: CGSize, scaleX: CGFloat, scaleY: CGFloat) throws {
+        guard !a.rect.isEmpty, let snapshot = context.makeImage() else { return }
+        let sample = a.rect.insetBy(dx: a.rect.width / 4, dy: a.rect.height / 4)
+        let pixels = pixelRect(for: sample, imageSize: imageSize, pixelWidth: snapshot.width, pixelHeight: snapshot.height)
+        guard !pixels.isEmpty, let crop = snapshot.cropping(to: pixels) else { return }
+        let box = CGRect(x: a.rect.midX + (pixels.minX / scaleX - a.rect.midX) * 2,
+                         y: a.rect.midY + (pixels.minY / scaleY - a.rect.midY) * 2,
+                         width: pixels.width / scaleX * 2, height: pixels.height / scaleY * 2)
+        context.saveGState(); context.addEllipse(in: a.rect); context.clip()
+        drawImage(crop, in: box, context: context); context.restoreGState()
+        context.setStrokeColor(a.style.color.cgColor); context.setLineWidth(a.style.lineWidth); context.strokeEllipse(in: a.rect)
     }
 
     private static func draw(_ a: Annotation, context: CGContext) {
@@ -121,6 +140,16 @@ enum AnnotationRenderer {
         context.setLineCap(.round)
         context.setLineJoin(.round)
         switch a.tool {
+        case .line:
+            if a.style.dashed { context.setLineDash(phase: 0, lengths: [a.style.lineWidth * 3, a.style.lineWidth * 2]) }
+            context.move(to: a.start); context.addLine(to: a.end); context.strokePath()
+        case .highlight:
+            context.setFillColor(color.copy(alpha: 0.38) ?? color); context.fill(a.rect)
+        case .spotlight:
+            guard !a.rect.isEmpty else { return }
+            context.setFillColor(CGColor(gray: 0, alpha: 0.55))
+            context.addRect(context.boundingBoxOfClipPath); context.addRect(a.rect); context.fillPath(using: .evenOdd)
+        case .magnifier: break
         case .rectangle: context.stroke(a.rect)
         case .ellipse: context.strokeEllipse(in: a.rect)
         case .redact:
@@ -136,7 +165,13 @@ enum AnnotationRenderer {
             let head = min(length * 0.65, max(12, a.style.lineWidth * 4))
             let ux = dx / length, uy = dy / length
             let base = CGPoint(x: a.end.x - ux * head, y: a.end.y - uy * head)
-            context.move(to: a.start)
+            if a.style.doubleArrow {
+                let tail = CGPoint(x: a.start.x + ux * head, y: a.start.y + uy * head)
+                context.move(to: a.start)
+                context.addLine(to: CGPoint(x: tail.x - uy * head * 0.45, y: tail.y + ux * head * 0.45))
+                context.addLine(to: CGPoint(x: tail.x + uy * head * 0.45, y: tail.y - ux * head * 0.45))
+                context.closePath(); context.fillPath(); context.move(to: tail)
+            } else { context.move(to: a.start) }
             context.addLine(to: base)
             context.strokePath()
             context.move(to: a.end)

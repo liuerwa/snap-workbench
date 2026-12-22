@@ -59,14 +59,15 @@ final class AppUpdates: NSObject, ObservableObject, SPUUpdaterDelegate, NSMenuIt
     func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
         statusMessage = "当前已是可用的最新版本。"
     }
+    private var mediaBusy: Bool { RecordingWindowController.hasBusyOperations || AudioMemoController.shared.isBusy }
     // An update must not interrupt a recording or a video export. Sparkle retries once the work ends.
     func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
                  untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
-        guard RecordingWindowController.hasBusyOperations else { return false }
-        statusMessage = "更新已就绪，等待录屏或视频导出完成后安装。"
+        guard mediaBusy else { return false }
+        statusMessage = "更新已就绪，等待录音、录屏或视频导出完成后安装。"
         postponedInstallation?.cancel()
         postponedInstallation = Task { @MainActor in
-            while RecordingWindowController.hasBusyOperations {
+            while mediaBusy {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
             guard !Task.isCancelled else { return }

@@ -281,3 +281,34 @@ private final class NotificationCounter: @unchecked Sendable {
     var count: Int { lock.lock(); defer { lock.unlock() }; return value }
     func increment() { lock.lock(); defer { lock.unlock() }; value += 1 }
 }
+
+import CoreImage
+
+@MainActor
+struct AdvancedProductivityTests {
+    @Test func qrPayloadIsReturnedVerbatimAndNeverOpened() async throws {
+        let payload = "https://example.invalid/?test=SnapWorkbench"
+        let qr = try #require(CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data(payload.utf8)])?.outputImage)
+        let scaled = qr.transformed(by: CGAffineTransform(scaleX: 12, y: 12))
+        let border = scaled.extent.insetBy(dx: -60, dy: -60)
+        let padded = scaled.composited(over: CIImage(color: .white).cropped(to: border))
+        let pixels = try #require(CIContext(options: [.useSoftwareRenderer: true]).createCGImage(padded, from: border))
+        let image = NSImage(cgImage: pixels, size: border.size)
+        let text = try await OCRService.recognize(image: image)
+        #expect(text == payload)
+    }
+    @Test func pinHistoryIsIndependentOfScreenshotHistory() throws {
+        let name = "test.pins.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        defer { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: folder) }
+        let pins = HistoryStore(directoryURL: folder, defaults: defaults, enabledPreference: "pinHistoryEnabled")
+        defaults.set(true, forKey: HistoryStore.enabledKey)
+        #expect(!pins.isEnabled)
+        pins.add(image: AppCoordinator.demoImage()); #expect(pins.entries.isEmpty)
+        pins.isEnabled = true
+        pins.add(image: AppCoordinator.demoImage()); #expect(pins.entries.count == 1)
+        pins.isEnabled = false
+        #expect(defaults.bool(forKey: HistoryStore.enabledKey))
+    }
+}

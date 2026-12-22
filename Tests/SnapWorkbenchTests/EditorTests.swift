@@ -360,3 +360,158 @@ struct EditorTests {
     }
 
 }
+
+extension EditorTests {
+    @Test func recropPreservesUndoRedoAndAnchorsPenToScreen() throws {
+        let document = try AnnotationDocument(image: Self.image())
+        let p = CGPoint(x: 10, y: 12)
+        document.add(Annotation(tool: .pen, start: p, points: [p]))
+        document.add(Annotation(tool: .text, start: p, text: "重点 A"))
+        document.undo()
+        let old = CGRect(x: 12, y: 28, width: 40, height: 30)
+        let new = CGRect(x: 10, y: 30, width: 40, height: 30)
+        let recropped = try document.recropped(to: Self.image(), from: old, to: new)
+        #expect(recropped.annotations.first?.points == [CGPoint(x: 12, y: 14)])
+        recropped.redo()
+        #expect(recropped.annotations.last?.text == "重点 A")
+        #expect(recropped.annotations.last?.start == CGPoint(x: 12, y: 14))
+        recropped.undo(); recropped.undo()
+        #expect(recropped.annotations.isEmpty)
+        #expect(document.annotations.first?.start == p)
+    }
+
+    @Test func effectsLeaveRawPixelsAloneUnlessEnabled() throws {
+        let name = "test.effects.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let image = Self.image()
+        let unchanged = try CaptureEffects(framed: false, defaults: defaults).apply(to: image)
+        #expect(unchanged === image)
+        defaults.set(8.0, forKey: "captureRadius")
+        let rounded = try #require(CaptureEffects(framed: false, defaults: defaults).apply(to: image).bitmapCGImage)
+        #expect(rounded.width == 80 && rounded.height == 60)
+        #expect(Self.rgba(rounded, 0, 0)[3] == 0)
+        #expect(Self.rgba(rounded, 40, 30)[3] == 255)
+        defaults.set(true, forKey: "captureShadow")
+        defaults.set(5.0, forKey: "shadowSize")
+        let shadow = try #require(CaptureEffects(framed: false, defaults: defaults).apply(to: image).bitmapCGImage)
+        #expect(shadow.width == 120 && shadow.height == 100)
+    }
+
+    @Test func framedImageRetainsRetinaScaleAndOrientation() throws {
+        let name = "test.framed.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(10.0, forKey: "framePadding")
+        let image = Self.image(pixel: { _, y in y < 30 ? [255, 0, 0, 255] : [0, 0, 255, 255] })
+        let result = try CaptureEffects(framed: true, defaults: defaults).apply(to: image)
+        #expect(result.size == CGSize(width: 60, height: 80))
+        let pixels = try #require(result.bitmapCGImage)
+        #expect(pixels.width == 120 && pixels.height == 160)
+        #expect(Self.rgba(pixels, 60, 90) == [255, 0, 0, 255])
+        #expect(Self.rgba(pixels, 60, 120) == [0, 0, 255, 255])
+    }
+}
+
+extension EditorTests {
+    @Test func regionModesRequireExplicitConfirmationOrRouteDirectly() throws {
+        _ = NSApplication.shared
+        let cases: [(RegionSelectionController.Mode, CaptureOutput?)] = [
+            (.standard, nil), (.framed, nil), (.quick, .copy), (.ocr, .ocr), (.translate, .translate), (.scrolling, .scrolling)
+        ]
+        let image = Self.image(width: 1600, height: 800, logicalSize: CGSize(width: 800, height: 400))
+        for (mode, immediate) in cases {
+            let view = SelectionView(frame: CGRect(origin: .zero, size: image.size), image: image, windows: [], mode: mode)
+            var outputs: [SelectionView.Result] = []
+            view.onFinish = { if let result = $0 { outputs.append(result) } }
+            func event(_ type: NSEvent.EventType, _ point: CGPoint) -> NSEvent {
+                NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+                                   windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            }
+            view.mouseDown(with: event(.leftMouseDown, CGPoint(x: 340, y: 250)))
+            view.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: 40, y: 100)))
+            view.mouseUp(with: event(.leftMouseUp, CGPoint(x: 40, y: 100)))
+            if immediate == nil {
+                #expect(outputs.isEmpty)
+                let canvas = try #require(view.canvas)
+                var style = AnnotationStyle(); style.color = .black
+                canvas.document.add(Annotation(tool: .redact, start: .zero, end: CGPoint(x: 20, y: 20), style: style))
+                let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                       context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+                #expect(view.handleKey(key))
+            }
+            #expect(outputs.count == 1)
+            let result = try #require(outputs.first)
+            #expect(result.output == (immediate ?? .copy))
+            #expect(result.region == CGRect(x: 40, y: 100, width: 300, height: 150))
+            let pixels = try #require(result.image.bitmapCGImage)
+            #expect(pixels.width == 600 && pixels.height == 300)
+            if immediate == nil { #expect(Self.rgba(pixels, 10, 10) == [0, 0, 0, 255]) }
+        }
+    }
+}
+
+extension EditorTests {
+    @Test func editableToolPreferencesRemainCompleteAndUnique() {
+        let all = AnnotationTool.allCases
+        let reordered = AnnotationTool.ordered("pen,arrow,pen,unknown")
+        #expect(reordered.prefix(2) == [.pen, .arrow])
+        #expect(reordered.count == all.count && Set(reordered) == Set(all))
+        let keys = AnnotationTool.bindings("a,a,t")
+        #expect(Set(keys.values).count == all.count)
+        #expect(keys.values.allSatisfy { !AnnotationTool.reservedKeys.contains(Character($0)) })
+    }
+    @Test func highlightSpotlightAndMagnifierRespectRedactions() throws {
+        let document = try AnnotationDocument(image: Self.image())
+        let start = CGPoint(x: 10, y: 5), end = CGPoint(x: 30, y: 25)
+        var style = AnnotationStyle(); style.color = .red
+        document.add(Annotation(tool: .highlight, start: start, end: end, style: style))
+        let highlighted = try #require(document.renderedImage().bitmapCGImage)
+        #expect(Self.rgba(highlighted, 40, 30)[1] < 220)
+        document.add(Annotation(tool: .spotlight, start: start, end: end))
+        let spotlight = try #require(document.renderedImage().bitmapCGImage)
+        #expect(Self.rgba(spotlight, 1, 1)[0] < 150)
+        #expect(Self.rgba(spotlight, 40, 30) == Self.rgba(highlighted, 40, 30))
+        style.color = .black; style.opacity = 0.1
+        document.add(Annotation(tool: .redact, start: start, end: end, style: style))
+        document.add(Annotation(tool: .magnifier, start: start, end: end))
+        let result = try #require(document.renderedImage().bitmapCGImage)
+        #expect(Self.rgba(result, 40, 30) == [0, 0, 0, 255])
+    }
+    @Test func standardResolutionFilesUseLogicalSizeWithoutChangingSource() throws {
+        let name = "test.export.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(true, forKey: "standardResolution")
+        let source = Self.image()
+        for ext in ["png", "jpg", "tiff"] {
+            let data = try ImageFileService.encoded(source, ext: ext, defaults: defaults)
+            let decoded = try #require(NSBitmapImageRep(data: data))
+            #expect(decoded.pixelsWide == 40 && decoded.pixelsHigh == 30)
+        }
+        #expect(source.bitmapCGImage?.width == 80)
+    }
+    @Test func imageFormatsAndColorTemplates() throws {
+        for ext in ["png", "jpg", "tiff"] {
+            let data = try ImageFileService.encoded(Self.image(), ext: ext)
+            let decoded = try #require(NSBitmapImageRep(data: data))
+            #expect(decoded.pixelsWide == 80 && decoded.pixelsHigh == 60)
+        }
+        let code = ColorCode(NSColor(srgbRed: 1, green: 0.5, blue: 0, alpha: 1), space: .sRGB)
+        #expect(code.name == "橙色")
+        #expect(code.formatted("{hex}: {r}/{g}/{b}") == "#FF8000: 255/128/0")
+    }
+    @Test func deviceFramesAddOnlyOuterPixels() throws {
+        let name = "test.device.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(0, forKey: "framePadding")
+        for kind in ["desktop", "laptop"] {
+            defaults.set(kind, forKey: "frameKind")
+            let image = try CaptureEffects(framed: true, defaults: defaults).apply(to: Self.image())
+            let pixels = try #require(image.bitmapCGImage)
+            #expect(pixels.width == (kind == "desktop" ? 132 : 260))
+            #expect(Self.rgba(pixels, pixels.width / 2, 48) == [255, 255, 255, 255])
+        }
+    }
+}

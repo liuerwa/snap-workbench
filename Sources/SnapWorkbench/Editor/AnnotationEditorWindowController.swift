@@ -140,7 +140,6 @@ final class AnnotationEditorWindowController: NSWindowController, NSWindowDelega
         tools.orientation = .vertical
         tools.alignment = .leading
         tools.spacing = 8
-        let toolSymbols = ["cursorarrow", "rectangle", "oval", "arrow.up.right", "pencil.tip", "textformat", "number.circle", "square.grid.3x3.fill", "rectangle.fill"]
         var toolRow = horizontalStack(spacing: 8)
         for (index, tool) in AnnotationTool.allCases.enumerated() {
             if index.isMultiple(of: 2) {
@@ -150,7 +149,7 @@ final class AnnotationEditorWindowController: NSWindowController, NSWindowDelega
             }
             let control = button(tool.title, action: #selector(selectTool(_:)))
             control.setButtonType(.pushOnPushOff)
-            styleButton(control, symbol: toolSymbols[index])
+            styleButton(control, symbol: tool.captureSymbol)
             control.tag = index
             control.state = tool == .select ? .on : .off
             control.contentTintColor = tool == .select ? SnapTheme.accentNS : .labelColor

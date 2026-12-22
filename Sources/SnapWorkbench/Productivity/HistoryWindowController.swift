@@ -2,6 +2,7 @@ import AppKit
 
 @MainActor
 final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource, NSTableViewDelegate {
+    private var isPins: Bool { store === HistoryStore.pins }
     private let store: HistoryStore
     private let onOpen: (NSImage) -> Void
     private let tableView = NSTableView()
@@ -32,7 +33,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         self.onOpen = onOpen
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 570),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "截图历史"
+        window.title = store === HistoryStore.pins ? "贴图库" : "截图历史"
         window.minSize = NSSize(width: 700, height: 420)
         window.isReleasedWhenClosed = false
         SnapTheme.configure(window)
@@ -81,7 +82,8 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         openButton.keyEquivalent = "\r"
         for button in [deleteButton, clearButton, openButton] { button.bezelStyle = .rounded }
         openButton.bezelColor = SnapTheme.accentNS
-        let heading = SnapTheme.sectionTitle("截图历史", subtitle: "回看截图，继续创作。")
+        if isPins { enabledButton.title = "保存贴图记录"; openButton.title = "重新贴出" }
+        let heading = SnapTheme.sectionTitle(isPins ? "贴图库" : "截图历史", subtitle: isPins ? "双击记录，将图片重新贴到桌面。" : "回看截图，继续创作。")
         let footer = NSStackView(views: [deleteButton, clearButton, NSView(), openButton])
         footer.spacing = 10
         footer.orientation = .horizontal
@@ -186,7 +188,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         let preferredID = selectedID
         displayedEntries = store.entries
         enabledButton.state = store.isEnabled ? .on : .off
-        let policy = store.isEnabled ? "已开启，最多保留 \(store.maximumCount) 张。" : "已关闭，不记录新截图；已有记录仍可查看或删除。"
+        let policy = store.isEnabled ? "已开启，最多保留 \(store.maximumCount) 张。" : "已关闭，不记录新图片；已有记录仍可查看或删除。"
         statusLabel.stringValue = store.lastError ?? "\(policy) 当前 \(displayedEntries.count) 张。"
         statusLabel.toolTip = store.directoryURL.path
         tableView.reloadData()
@@ -235,7 +237,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
         }
         cell.textField?.stringValue = Self.dateFormatter.string(from: entry.createdAt)
         cell.imageView?.image = NSImage(contentsOf: entry.fileURL)
-        cell.toolTip = "双击打开编辑器"
+        cell.toolTip = isPins ? "双击重新贴出" : "双击打开编辑器"
         return cell
     }
 
@@ -285,7 +287,7 @@ final class HistoryWindowController: NSWindowController, NSWindowDelegate, NSTab
     @objc private func clearHistory() {
         guard let window else { return }
         let alert = NSAlert()
-        alert.messageText = "清空全部截图历史？"
+        alert.messageText = isPins ? "清空全部贴图记录？" : "清空全部截图历史？"
         alert.informativeText = "这将删除本地保存的 \(store.entries.count) 张历史图片，无法撤销。"
         alert.addButton(withTitle: "取消")
         alert.addButton(withTitle: "清空历史")

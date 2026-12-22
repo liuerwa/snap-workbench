@@ -87,6 +87,10 @@ private final class RecordingViewModel: ObservableObject {
     @Published var lastOutput: URL?
     @Published var trimURL: URL?
     @Published var trimDuration = 0.0
+    @Published var recordingExtension = "mov"
+    @Published var gifScale = 0.5
+    @Published var gifFPS = 10
+    private var floatingPanel: NSPanel?
     @Published var trimStart = "0"
     @Published var trimEnd = "0"
     @Published var player: AVPlayer?
@@ -180,7 +184,7 @@ private final class RecordingViewModel: ObservableObject {
         operation = Task { [self] in
             defer { operation = nil }
             do {
-                guard let destination = await savePanel(name: Self.defaultName(prefix: "录屏", extension: "mov"), recording: true) else {
+                guard let destination = await savePanel(name: Self.defaultName(prefix: "录屏", extension: recordingExtension), recording: true) else {
                     phase = .idle
                     report("已取消录制。")
                     return
@@ -204,6 +208,7 @@ private final class RecordingViewModel: ObservableObject {
                 try Task.checkCancellation()
                 if let pendingFailure { throw pendingFailure }
                 phase = .recording
+                showFloatingPanel()
                 report("正在录制；点击“停止并保存”结束。关闭此窗口也会停止并保存。")
                 startTimer()
             } catch {
@@ -214,6 +219,18 @@ private final class RecordingViewModel: ObservableObject {
         }
     }
 
+    private func showFloatingPanel() {
+        let screen = RecordingSession.screen(for: options.displayID) ?? NSScreen.underMouse
+        let frame = screen.visibleFrame
+        let panel = NSPanel(contentRect: CGRect(x: frame.midX - 123, y: frame.maxY - 66, width: 246, height: 46),
+                            styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+        panel.isFloatingPanel = true; panel.level = .floating; panel.hidesOnDeactivate = false
+        panel.isMovableByWindowBackground = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.backgroundColor = .clear; panel.isOpaque = false
+        panel.contentView = NSHostingView(rootView: FloatingRecorder(model: self))
+        panel.orderFrontRegardless(); floatingPanel = panel
+    }
     private func captureFailed(_ error: Error) {
         pendingFailure = error
         if phase == .recording { stop() }
@@ -221,6 +238,7 @@ private final class RecordingViewModel: ObservableObject {
 
     func stop() {
         guard phase == .recording else { return }
+        floatingPanel?.orderOut(nil); floatingPanel = nil
         phase = .saving
         operation = Task { [self] in
             defer { operation = nil; timer?.invalidate(); timer = nil; phase = .idle; startUptime = nil }
@@ -268,7 +286,7 @@ private final class RecordingViewModel: ObservableObject {
         }
     }
 
-    func exportTrim() {
+    func exportTrim(gif: Bool = false) {
         guard !isBusy, let source = trimURL else { return }
         let range: RecordingTrimRange
         do {
@@ -280,18 +298,20 @@ private final class RecordingViewModel: ObservableObject {
         phase = .exporting
         progress = 0
         player?.pause()
-        startTimer()
+        if !gif { startTimer() }
         operation = Task { [self] in
             defer { operation = nil; timer?.invalidate(); timer = nil; phase = .idle }
             do {
-                guard let destination = await savePanel(name: source.deletingPathExtension().lastPathComponent + "-裁剪.mov", recording: false) else {
+                guard let destination = await savePanel(name: source.deletingPathExtension().lastPathComponent + (gif ? "-裁剪.gif" : "-裁剪.mov"), recording: false, gif: gif) else {
                     report("已取消裁剪导出。")
                     return
                 }
                 try Task.checkCancellation()
                 let scoped = destination.startAccessingSecurityScopedResource()
                 defer { if scoped { destination.stopAccessingSecurityScopedResource() } }
-                try await exporter.trim(source: source, destination: destination, range: range)
+                if gif {
+                    try await GIFExporter.export(source: source, destination: destination, range: range, scale: gifScale, fps: gifFPS) { [weak self] in self?.progress = $0 }
+                } else { try await exporter.trim(source: source, destination: destination, range: range) }
                 lastOutput = destination
                 report("裁剪已导出：\(destination.path)")
             } catch { report(error) }
@@ -349,11 +369,11 @@ private final class RecordingViewModel: ObservableObject {
         self.timer = timer
     }
 
-    private func savePanel(name: String, recording: Bool) async -> URL? {
+    private func savePanel(name: String, recording: Bool, gif: Bool = false) async -> URL? {
         let panel = NSSavePanel()
         panel.title = recording ? "选择录制保存位置" : "导出裁剪视频"
         panel.nameFieldStringValue = name
-        panel.allowedContentTypes = recording ? [.quickTimeMovie] : [.quickTimeMovie, .mpeg4Movie]
+        panel.allowedContentTypes = gif ? [.gif] : recording ? (recordingExtension == "mov" ? [.quickTimeMovie] : [.mpeg4Movie]) : [.quickTimeMovie, .mpeg4Movie]
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
         activePanel = panel
@@ -541,10 +561,14 @@ private struct RecordingWorkbenchView: View {
                         }
                     }
                     Divider()
+                    Picker("录制格式", selection: $model.recordingExtension) {
+                        Text("MOV").tag("mov"); Text("MP4").tag("mp4")
+                    }.pickerStyle(.segmented).frame(width: 220)
                     Toggle("显示鼠标光标", isOn: $model.options.showsCursor)
+                    if #available(macOS 15, *) { Toggle("显示鼠标点击效果", isOn: $model.options.showClicks) }
                     Toggle("录制系统音频", isOn: $model.options.systemAudio)
                     Toggle("录制麦克风（需单独授权）", isOn: $model.options.microphone)
-                    Text("默认音频关闭。本应用的画面与声音会被排除。质量对应最长边上限 1280 / 1920 / 3840 像素，保存为 H.264 MOV。")
+                    Text("默认音频关闭。本应用的画面与声音会被排除。质量对应最长边上限 1280 / 1920 / 3840 像素，保存为 H.264 MOV / MP4。")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -615,6 +639,15 @@ private struct RecordingWorkbenchView: View {
                         timeControl("起点", text: $model.trimStart)
                         Divider()
                         timeControl("终点", text: $model.trimEnd)
+                        HStack {
+                            Picker("GIF 缩放", selection: $model.gifScale) {
+                                ForEach([0.25, 0.5, 0.75, 1.0], id: \.self) { Text("\(Int($0 * 100))%") }
+                            }
+                            Picker("帧率", selection: $model.gifFPS) {
+                                ForEach([5, 10, 15, 20], id: \.self) { Text("\($0) FPS") }
+                            }
+                            Button("导出 GIF…") { model.exportTrim(gif: true) }.help("最多 600 帧，最长边 1920 像素")
+                        }
                         Text("支持秒数、分:秒、时:分:秒，可输入小数。导出会重新编码以精确裁剪，原视频保留。")
                             .font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -661,4 +694,16 @@ private struct RecordingPlayerView: NSViewRepresentable {
     }
     func updateNSView(_ view: AVPlayerView, context: Context) { if view.player !== player { view.player = player } }
     static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) { view.player = nil }
+}
+
+private struct FloatingRecorder: View {
+    @ObservedObject var model: RecordingViewModel
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle().fill(.red).frame(width: 9, height: 9)
+            Text(String(format: "%02d:%02d", Int(model.elapsed) / 60, Int(model.elapsed) % 60)).monospacedDigit()
+            Button { model.hostWindow?.makeKeyAndOrderFront(nil) } label: { Image(systemName: "macwindow") }.help("显示录屏窗口")
+            Button("停止并保存") { model.stop() }.buttonStyle(.borderedProminent).tint(.red)
+        }.frame(width: 246, height: 46).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
 }

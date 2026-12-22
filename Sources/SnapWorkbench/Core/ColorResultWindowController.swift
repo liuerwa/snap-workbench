@@ -1,73 +1,83 @@
 import AppKit
+import SwiftUI
+
+enum SamplingSpace: String, CaseIterable {
+    case native = "原生", generic = "通用 RGB", sRGB, adobe = "Adobe RGB", p3 = "Display P3"
+    var space: NSColorSpace? {
+        switch self {
+        case .native: return nil
+        case .generic: return .genericRGB
+        case .sRGB: return .sRGB
+        case .adobe: return .adobeRGB1998
+        case .p3: return .displayP3
+        }
+    }
+    static var current: Self { Self(rawValue: UserDefaults.standard.string(forKey: "samplingSpace") ?? "") ?? .sRGB }
+}
+
+struct ColorCode {
+    let hex: String
+    let rgb: String
+    let components: [Int]
+    let name: String
+    init(_ color: NSColor, space: SamplingSpace = .current) {
+        let target = space.space.flatMap { color.usingColorSpace($0) } ?? color
+        let c = target.colorSpace.colorSpaceModel == .rgb ? target : (target.usingColorSpace(.sRGB) ?? NSColor.black)
+        let values = [c.redComponent, c.greenComponent, c.blueComponent].map { Int((min(1, max(0, $0)) * 255).rounded()) }
+        components = values
+        let hueNames = ["红色", "橙色", "黄色", "黄绿", "绿色", "青绿", "青色", "天蓝", "蓝色", "紫色", "品红", "玫红"]
+        if c.brightnessComponent < 0.08 { name = "黑色" }
+        else if c.saturationComponent < 0.08 { name = c.brightnessComponent > 0.95 ? "白色" : "灰色" }
+        else { name = hueNames[Int((c.hueComponent * 12).rounded()) % 12] }
+        hex = String(format: "#%02X%02X%02X", values[0], values[1], values[2])
+        rgb = "rgb(\(values[0]), \(values[1]), \(values[2]))"
+    }
+    func formatted(_ template: String) -> String {
+        zip(["{r}", "{g}", "{b}", "{hex}"], components.map(String.init) + [hex]).reduce(template) {
+            $0.replacingOccurrences(of: $1.0, with: $1.1)
+        }
+    }
+    var custom: String { formatted(UserDefaults.standard.string(forKey: "colorTemplate") ?? "{hex}") }
+}
+
+struct ColorPreferences: View {
+    @AppStorage("samplingSpace") private var space = SamplingSpace.sRGB.rawValue
+    @AppStorage("colorTemplate") private var template = "{hex}"
+    var body: some View {
+        GroupBox("取色设置") {
+            Picker("色彩空间", selection: $space) {
+                ForEach(SamplingSpace.allCases, id: \.self) { Text($0.rawValue).tag($0.rawValue) }
+            }.frame(width: 250)
+            TextField("自定义格式", text: $template)
+            Text("框选前按 R 复制 RGB，G 复制 HEX，C 复制自定义格式。可用 {r}、{g}、{b}、{hex}。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
 
 @MainActor
 final class ColorResultWindowController: NSWindowController {
     init(color: NSColor) {
-        let rgb = color.usingColorSpace(.sRGB) ?? color
-        func component(_ value: CGFloat) -> Int { Int((min(1, max(0, value)) * 255).rounded()) }
-        let hex = String(format: "#%02X%02X%02X", component(rgb.redComponent), component(rgb.greenComponent), component(rgb.blueComponent))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 350, height: 320), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "屏幕取色"
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 390, height: 300), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "屏幕取色 · " + SamplingSpace.current.rawValue
         window.isReleasedWhenClosed = false
-        SnapTheme.configure(window)
         super.init(window: window)
-
-        let content = NSView()
-        window.contentView = content
-        let heading = SnapTheme.sectionTitle("屏幕取色", subtitle: "留住屏幕上的这一抹色彩。")
-        let panel = SnapPanelView()
-        let swatch = NSView()
-        swatch.wantsLayer = true
-        swatch.layer?.backgroundColor = rgb.cgColor
-        swatch.layer?.cornerRadius = 9
-        swatch.layer?.borderWidth = 1
-        swatch.layer?.borderColor = NSColor.black.withAlphaComponent(0.08).cgColor
-        swatch.setAccessibilityLabel("所选颜色 \(hex)")
-        let value = NSTextField(string: hex)
-        value.font = .monospacedSystemFont(ofSize: 24, weight: .medium)
-        value.isEditable = false
-        value.isSelectable = true
-        value.isBezeled = false
-        value.drawsBackground = false
-        value.alignment = .center
-        let components = NSTextField(labelWithString: String(format: "RGB  %d, %d, %d", component(rgb.redComponent), component(rgb.greenComponent), component(rgb.blueComponent)))
-        components.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        components.textColor = .secondaryLabelColor
-        let button = NSButton(title: "复制 HEX", target: self, action: #selector(copyHex))
-        button.identifier = NSUserInterfaceItemIdentifier(hex)
-        button.bezelStyle = .rounded
-        button.bezelColor = SnapTheme.accentNS
-        for view in [heading, panel, button] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            content.addSubview(view)
-        }
-        for view in [swatch, value, components] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            panel.addSubview(view)
-        }
-        NSLayoutConstraint.activate([
-            heading.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-            heading.trailingAnchor.constraint(lessThanOrEqualTo: content.trailingAnchor, constant: -20),
-            heading.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
-            panel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-            panel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
-            panel.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 16),
-            swatch.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 14),
-            swatch.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -14),
-            swatch.topAnchor.constraint(equalTo: panel.topAnchor, constant: 14),
-            swatch.heightAnchor.constraint(greaterThanOrEqualToConstant: 66),
-            value.topAnchor.constraint(equalTo: swatch.bottomAnchor, constant: 12),
-            value.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 12),
-            value.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -12),
-            components.topAnchor.constraint(equalTo: value.bottomAnchor, constant: 5),
-            components.centerXAnchor.constraint(equalTo: panel.centerXAnchor),
-            components.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -14),
-            button.topAnchor.constraint(equalTo: panel.bottomAnchor, constant: 14),
-            button.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
-            button.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16)
-        ])
+        let code = ColorCode(color)
+        window.contentView = NSHostingView(rootView: VStack(spacing: 14) {
+            RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: color)).frame(height: 105)
+                .overlay(alignment: .bottomLeading) {
+                    Text(code.name).foregroundStyle(.white).padding(6).background(.black.opacity(0.65), in: Capsule()).padding(8)
+                }
+            ForEach([code.hex, code.rgb, code.custom].indices, id: \.self) { index in
+                let text = [code.hex, code.rgb, code.custom][index]
+                HStack {
+                    Text(text).font(.system(.body, design: .monospaced)).textSelection(.enabled).lineLimit(1)
+                    Spacer()
+                    Button(["复制 HEX", "复制 RGB", "复制自定义"][index]) { ProductivityWindowSupport.copy(text: text) }
+                }
+            }
+        }.padding(22).frame(width: 390, height: 300))
         window.center()
     }
     required init?(coder: NSCoder) { nil }
-    @objc private func copyHex(_ sender: NSButton) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(sender.identifier?.rawValue ?? "", forType: .string); sender.title = "已复制" }
 }
