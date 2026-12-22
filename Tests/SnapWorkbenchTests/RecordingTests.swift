@@ -96,6 +96,22 @@ struct RecordingTimelineTests {
 }
 
 struct RecordingFileTests {
+    @Test func lateWriterCannotRecreateCancelledOutput() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let destination = folder.appendingPathComponent("original.mp4")
+        try Data("original".utf8).write(to: destination)
+        let transaction = try RecordingFileTransaction(destination: destination)
+        transaction.discard()
+        #expect(throws: (any Error).self) { try Data("late".utf8).write(to: transaction.staging) }
+        let empty = try RecordingFileTransaction(destination: destination)
+        try Data().write(to: empty.staging)
+        #expect(throws: (any Error).self) { try empty.commit() }
+        #expect(try Data(contentsOf: destination) == Data("original".utf8))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["original.mp4"])
+    }
+
     @Test func stagesReplacesAndDiscardsWithoutTouchingOriginal() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

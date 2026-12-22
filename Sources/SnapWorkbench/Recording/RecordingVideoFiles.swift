@@ -1,22 +1,31 @@
 import AVFoundation
 import Foundation
 
-/// A sibling staging file ensures failures/cancellation never publish a partial movie.
+/// Keep the staging directory on the destination volume for atomic publication.
+/// Removing its parent prevents a late AVFoundation open from recreating a cancelled movie.
 struct RecordingFileTransaction {
     let destination: URL
     let staging: URL
+    private let workspace: URL
 
     init(destination: URL) throws {
         guard destination.isFileURL, ["mov", "mp4"].contains(destination.pathExtension.lowercased()) else {
             throw RecordingFailure.message("请选择本地 .mov 或 .mp4 文件。")
         }
         self.destination = destination
-        staging = destination.deletingLastPathComponent()
-            .appendingPathComponent(".snap-recording-\(UUID().uuidString).\(destination.pathExtension)")
+        workspace = destination.deletingLastPathComponent()
+            .appendingPathComponent(".snap-recording-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        staging = workspace.appendingPathComponent("output.\(destination.pathExtension)")
     }
 
     func commit() throws {
+        defer { discard() }
         let manager = FileManager.default
+        guard (try staging.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) > 0 else {
+            throw RecordingFailure.message("生成的视频为空，未保存。")
+        }
         if manager.fileExists(atPath: destination.path) {
             _ = try manager.replaceItemAt(destination, withItemAt: staging)
         } else {
@@ -26,7 +35,7 @@ struct RecordingFileTransaction {
         guard size > 0 else { throw RecordingFailure.message("目标视频为空，保存失败。") }
     }
 
-    func discard() { try? FileManager.default.removeItem(at: staging) }
+    func discard() { try? FileManager.default.removeItem(at: workspace) }
 
     static func sameFile(_ left: URL, _ right: URL) -> Bool {
         let lhs = left.standardizedFileURL.resolvingSymlinksInPath()

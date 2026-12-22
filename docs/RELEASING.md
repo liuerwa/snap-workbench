@@ -1,7 +1,5 @@
 # 版本更新与安装包发布
 
-> **私有仓库下载**：请在浏览器登录有仓库访问权限的 GitHub 账号，再从 Releases 下载 DMG 或 ZIP，退出旧版后手动替换。仓库私有时 Sparkle 无法匿名访问更新源；下文的自动升级流程仅在更新源可公开访问时适用。
-
 唯一活跃仓库为 `liuerwa/snap-workbench`，统一维护源码、GitHub Releases DMG/ZIP 和 Sparkle feed。`v0.2.2 / build 4` 用于单仓库迁移；实际构建、发布和升级验证记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 - 固定下载入口：<https://github.com/liuerwa/snap-workbench/releases/latest>
@@ -21,7 +19,7 @@
 在仓库的干净 `main` 工作区执行下一个版本命令，例如：
 
 ```sh
-./scripts/release.sh 0.3.1
+./scripts/release.sh 0.3.2
 ```
 
 后续仍用 `./scripts/release.sh X.Y.Z`。脚本要求新版本大于当前版本，递增 build，更新 `Resources/Release.json` 与 Info.plist，运行测试，创建版本提交及 `vX.Y.Z` 标签，然后原子推送 main 与标签。首次迁移版本为 `0.2.2 / build 4`；后续不要提前手工递增后再由脚本重复递增。该命令会提交并推送版本，仅在准备正式发布时运行。

@@ -92,11 +92,11 @@ final class RecordingSession {
         configuration.sampleRate = 48_000
         configuration.channelCount = 2
         configuration.shouldBeOpaque = true
-        let transaction = try RecordingFileTransaction(destination: destination)
-        self.transaction = transaction
         scopedURL = destination.startAccessingSecurityScopedResource() ? destination : nil
         mixAudio = options.systemAudio && options.microphone
         do {
+            let transaction = try RecordingFileTransaction(destination: destination)
+            self.transaction = transaction
             let writer = try RecordingWriter(url: transaction.staging, width: dimensions.width, height: dimensions.height,
                                              options: options, onFirstFrame: onFirstFrame, onFailure: onFailure)
             self.writer = writer

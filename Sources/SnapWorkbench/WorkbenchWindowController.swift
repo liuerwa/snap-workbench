@@ -352,7 +352,7 @@ private struct WorkbenchView: View {
                     Button("检查更新…") { updates.checkForUpdates() }.disabled(!updates.canCheckForUpdates)
                 }
                 Divider()
-                settingsRow("自动检查新版本", detail: "私有仓库不支持匿名更新，请登录 GitHub 下载。") {
+                settingsRow("自动检查新版本", detail: "定期检查；安装更新将在录音、录屏和导出完成后进行。") {
                     Toggle("自动检查新版本", isOn: Binding(get: { updates.automaticallyChecksForUpdates }, set: { updates.setAutomaticChecks($0) }))
                         .labelsHidden().toggleStyle(.switch)
                 }

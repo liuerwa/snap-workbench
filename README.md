@@ -1,12 +1,14 @@
 # SnapWorkbench
 
-> **私有仓库下载**：请在浏览器登录有仓库访问权限的 GitHub 账号，再从 Releases 下载 DMG 或 ZIP，退出旧版后手动替换。仓库私有时 Sparkle 无法匿名访问更新源；下文的自动升级流程仅在更新源可公开访问时适用。
-
 原生 macOS 截图、标注、贴图、OCR、截图翻译、长截图、录屏和录音工具。Swift + AppKit + SwiftUI；图片与音视频在本机处理，集成 Sparkle 更新框架；截图与录制不使用云服务。
 
 运行最低 macOS 14；构建需要 Swift 6 工具链和 macOS 26 SDK（例如 Xcode 26.x）。提供通用 macOS DMG/ZIP 和应用内签名更新；目前为测试分发，尚未配置 Developer ID 与 Apple 公证。
 
 ## 下载与自动更新
+
+**[下载 SnapWorkbench 0.3.1 通用 DMG](https://github.com/liuerwa/snap-workbench/releases/download/v0.3.1/SnapWorkbench-0.3.1-universal.dmg)** · [发布说明与 ZIP](https://github.com/liuerwa/snap-workbench/releases/tag/v0.3.1) · [使用指南](docs/USAGE.md)
+
+公开下载无需登录。打开 DMG 后将应用拖入“应用程序”。已安装 0.2.2 的用户可从菜单栏选择“检查更新…”。
 
 唯一活跃仓库为 [liuerwa/snap-workbench](https://github.com/liuerwa/snap-workbench)，统一维护源码、GitHub Releases DMG/ZIP 和 Sparkle 更新源。安装包的固定入口为 [最新版本下载页](https://github.com/liuerwa/snap-workbench/releases/latest)，更新源为 `https://github.com/liuerwa/snap-workbench/releases/latest/download/appcast.xml`。
 

@@ -1,7 +1,5 @@
 # 单仓库发布流水线
 
-> **私有仓库下载**：请在浏览器登录有仓库访问权限的 GitHub 账号，再从 Releases 下载 DMG 或 ZIP，退出旧版后手动替换。仓库私有时 Sparkle 无法匿名访问更新源；下文的自动升级流程仅在更新源可公开访问时适用。
-
 唯一活跃仓库是 `liuerwa/snap-workbench`，同时承载源码、DMG/ZIP、Sparkle feed 和发布工作流。单仓库迁移版本为 `v0.2.2 / build 4`；实际验证结果记录在 VERIFICATION.md。
 
 | 用途 | 地址 |
