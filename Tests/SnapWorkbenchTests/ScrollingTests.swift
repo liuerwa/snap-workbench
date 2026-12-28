@@ -283,3 +283,153 @@ extension ScrollingTests {
         #expect(try await buffer.pixels().rgba == bytes)
     }
 }
+
+extension ScrollingTests {
+    @Test func toolbarClickScrollsInsideSelectionAndLocksTheWindow() throws {
+        let region = CGRect(x: -900, y: 200, width: 600, height: 500)
+        let bar = CGRect(x: -804, y: 110, width: 408, height: 80)
+        let button = CGPoint(x: -720, y: 140)
+        let center = CGPoint(x: -600, y: 450)
+        func windowAt(_ point: CGPoint) -> Int? { point == center ? 42 : nil }
+        var target = try #require(LiveScrollTarget(mouse: button, region: region, bar: bar, windowAt: windowAt))
+        #expect(target.step(mouse: button, region: region, bar: bar, duplicate: true, windowAt: windowAt) == .scroll(center))
+        #expect(target.step(mouse: button, region: region, bar: bar, duplicate: false, windowAt: { _ in 99 }) == .changedWindow)
+        #expect(target.step(mouse: .zero, region: region, bar: bar, duplicate: false, windowAt: windowAt) == .leftRegion)
+        #expect(LiveScrollTarget(mouse: .zero, region: region, bar: bar, windowAt: windowAt) == nil)
+        #expect(LiveScrollTarget(mouse: button, region: region, bar: bar, windowAt: { _ in nil }) == nil)
+    }
+
+    @Test func autoScrollAvoidsOverlappingToolbarAndDistinguishesNoMovementFromEnd() throws {
+        let region = CGRect(x: 20, y: 10, width: 500, height: 180)
+        let bar = CGRect(x: 50, y: 50, width: 408, height: 80)
+        let mouse = CGPoint(x: 130, y: 100)
+        func windowAt(_ p: CGPoint) -> Int? { region.contains(p) && !bar.contains(p) ? 20 : nil }
+        var target = try #require(LiveScrollTarget(mouse: mouse, region: region, bar: bar, windowAt: windowAt))
+        func step(_ duplicate: Bool) -> LiveScrollTarget.Step {
+            target.step(mouse: mouse, region: region, bar: bar, duplicate: duplicate, windowAt: windowAt)
+        }
+        let inside = CGPoint(x: 270, y: 145)
+        #expect(step(true) == .scroll(inside))
+        #expect(step(true) == .scroll(inside))
+        #expect(step(true) == .noMovement)
+        target = try #require(LiveScrollTarget(mouse: inside, region: region, bar: bar, windowAt: windowAt))
+        for duplicate in [true, false, true] {
+            #expect(target.step(mouse: inside, region: region, bar: bar, duplicate: duplicate, windowAt: windowAt) == .scroll(inside))
+        }
+        #expect(target.step(mouse: inside, region: region, bar: bar, duplicate: true, windowAt: windowAt) == .reachedEnd)
+    }
+
+    @MainActor @Test func transientCaptureFailureRetriesWithoutDroppingAcceptedPixels() async throws {
+        _ = NSApplication.shared
+        let first = try ScrollingImageCodec.image(from: frame())
+        let second = try ScrollingImageCodec.image(from: frame(start: 30))
+        var attempts = 0
+        var output: NSImage?
+        let controller = LiveScrollController(region: CGRect(x: 100, y: 100, width: 64, height: 120), first: first, capture: { _ in
+            attempts += 1
+            if attempts == 1 { throw NSError(domain: "temporary", code: -1) }
+            if attempts == 2 { throw CancellationError() }
+            return second
+        }, deliver: { image, _ in output = image })
+        defer { controller.close() }
+        controller.startSampling()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while attempts < 3 && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        controller.finish(.copy)
+        while output == nil && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(attempts >= 3)
+        #expect(try ScrollingImageCodec.pixels(from: #require(output?.bitmapCGImage)) == frame(height: 150))
+    }
+
+    @Test func sparsePageWithMovingScrollbarAndTallWhitespace() async throws {
+        let buffer = LiveScrollBuffer()
+        func viewport(offset: Int, thumb: Int) throws -> CGImage {
+            var bytes = [UInt8](repeating: 255, count: 128 * 160 * 4)
+            for y in [15, 96, 125, 177] where (offset..<(offset + 160)).contains(y) {
+                for x in 20..<(y / 4 + 24) { bytes[((y - offset) * 128 + x) * 4] = 0 }
+            }
+            for y in thumb..<(thumb + 42) {
+                for x in 122..<128 { bytes[(y * 128 + x) * 4] = 0 }
+            }
+            return try ScrollingImageCodec.cgImage(from: ScrollingPixels(width: 128, height: 160, rgba: bytes))
+        }
+        _ = try await buffer.append(viewport(offset: 0, thumb: 0))
+        let stationary = try await buffer.append(viewport(offset: 0, thumb: 8))
+        #expect(stationary.result == .duplicate)
+        let moved = try await buffer.append(viewport(offset: 30, thumb: 16))
+        #expect(moved.result == .added && moved.height == 190)
+        let backward = try await buffer.append(viewport(offset: 0, thumb: 0))
+        #expect(backward.height == 190)
+    }
+
+    @Test func liveScrollDoesNotGuessRepeatedRows() async throws {
+        let buffer = LiveScrollBuffer()
+        _ = try await buffer.append(ScrollingImageCodec.cgImage(from: frame(period: 12)))
+        let result = try await buffer.append(ScrollingImageCodec.cgImage(from: frame(start: 5, period: 12)))
+        #expect(result.result == .needsManual(.ambiguous))
+        #expect(result.height == 120)
+    }
+}
+
+extension ScrollingTests {
+    // A sparse article with a sticky navigation bar, bottom controls and a
+    // changing hover highlight. The edges and the first visible row are not anchors.
+    private func article(offset: Int, height: Int = 280, hover: Int? = nil,
+                         seed: Int = 0) throws -> ScrollingPixels {
+        let width = 224
+        var bytes = [UInt8](repeating: 255, count: width * height * 4)
+        for y in 0..<height {
+            let line = y + offset
+            let pinned = y < 28 || y >= height - 20
+            for x in 0..<width {
+                let value: UInt8
+                if pinned {
+                    value = x < 110 ? 221 : 235
+                } else if let hover, (hover..<(hover + 6)).contains(y), (52..<130).contains(x) {
+                    value = 177
+                } else if line % 20 < 8, x >= 44, x < 155,
+                          (x * 13 + line * 7 + seed) % 19 < 3 + (line / 20 + seed) % 7 {
+                    value = 22
+                } else { continue }
+                let i = (y * width + x) * 4
+                bytes[i] = value; bytes[i + 1] = value; bytes[i + 2] = value
+            }
+        }
+        return try ScrollingPixels(width: width, height: height, rgba: bytes)
+    }
+
+    @Test func scrollingArticleRefreshesPreviewAndHeightWithStickyBars() async throws {
+        let buffer = LiveScrollBuffer()
+        for offset in [0, 37, 115, 158] {
+            let update = try await buffer.append(ScrollingImageCodec.cgImage(from: article(offset: offset)))
+            try #require(update.result == .added)
+            #expect(update.height == 280 + offset)
+            #expect(update.preview != nil)
+        }
+        #expect(try await buffer.pixels() == article(offset: 0, height: 438))
+    }
+
+    @Test func hoverAloneDoesNotBlockTheFirstScroll() async throws {
+        let buffer = LiveScrollBuffer()
+        _ = try await buffer.append(ScrollingImageCodec.cgImage(from: article(offset: 0)))
+        let hover = try await buffer.append(ScrollingImageCodec.cgImage(from: article(offset: 0, hover: 110)))
+        #expect(hover.result == .duplicate && hover.height == 280)
+        let moved = try await buffer.append(ScrollingImageCodec.cgImage(from: article(offset: 51, hover: 110)))
+        #expect(moved.result == .added && moved.height == 331 && moved.preview != nil)
+    }
+
+    @Test func liveArticleAllowsSmallHoverChangesButNotDifferentOrReversedContent() async throws {
+        let buffer = LiveScrollBuffer()
+        for offset in [0, 51, 103] {
+            let update = try await buffer.append(ScrollingImageCodec.cgImage(from: article(offset: offset, hover: 110)))
+            try #require(update.result == .added)
+            #expect(update.height == 280 + offset && update.preview != nil)
+        }
+        let accepted = try await buffer.pixels()
+        for invalid in [try article(offset: 51), try article(offset: 140, seed: 4)] {
+            let update = try await buffer.append(ScrollingImageCodec.cgImage(from: invalid))
+            #expect(update.result != .added)
+            #expect(try await buffer.pixels() == accepted)
+        }
+    }
+}

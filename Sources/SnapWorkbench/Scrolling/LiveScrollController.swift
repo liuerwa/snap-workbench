@@ -5,6 +5,10 @@ private final class ScrollBarPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 }
 
+private final class ScrollBarHost: NSHostingView<ScrollBar> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 /// The border never receives mouse events. Only the small action bar is interactive.
 @MainActor
 final class LiveScrollController: NSWindowController, NSWindowDelegate {
@@ -20,8 +24,7 @@ final class LiveScrollController: NSWindowController, NSWindowDelegate {
     private var requested: CaptureOutput?
     private var closed = false
     private var misses = 0
-    private var stationary = 0
-    private var autoTarget: Int?
+    private var autoTarget: LiveScrollTarget?
     private var first: NSImage?
 
     init(region: CGRect, first: NSImage, capture: @escaping Capture = {
@@ -53,7 +56,7 @@ final class LiveScrollController: NSWindowController, NSWindowDelegate {
         border.contentView?.layer?.borderColor = NSColor.systemBlue.cgColor
         bar.delegate = self
         bar.isMovableByWindowBackground = true
-        bar.contentView = NSHostingView(rootView: ScrollBar(state: state, toggle: { [weak self] in self?.toggleAuto() },
+        bar.contentView = ScrollBarHost(rootView: ScrollBar(state: state, toggle: { [weak self] in self?.toggleAuto() },
             finish: { [weak self] in self?.finish($0) }, cancel: { [weak self] in self?.close() }))
     }
     required init?(coder: NSCoder) { nil }
@@ -103,25 +106,45 @@ final class LiveScrollController: NSWindowController, NSWindowDelegate {
     }
 
     private func run() async {
-        while !closed {
+        var failures = 0
+        while !closed && !Task.isCancelled {
             // On Return sample the final viewport even if a previous grab was in flight.
             let finishing = requested != nil
+            let frozen = first != nil
             do {
                 let image: NSImage
                 if let first { image = first; self.first = nil }
-                else { image = try await capture(region) }
+                else {
+                    do {
+                        image = try await capture(region)
+                        if failures > 0 { state.notice = nil; failures = 0 }
+                    } catch {
+                        // A single failed screenshot must not end a healthy session. Don't
+                        // send another wheel event until we have seen the last movement.
+                        try Task.checkCancellation()
+                        failures += 1
+                        guard failures <= 2, !(error is AppError) else { throw error }
+                        state.notice = "采集暂时中断，正在重试…"
+                        try await Task.sleep(for: .milliseconds(180))
+                        continue
+                    }
+                }
                 try Task.checkCancellation()
                 guard let cg = image.bitmapCGImage else { throw ScrollingStitchError.invalidImage }
                 let update = try await buffer.append(cg)
                 try Task.checkCancellation()
                 state.height = update.height
+                let mouse = NSEvent.mouseLocation
+                state.mouseInside = region.contains(mouse) && window?.frame.contains(mouse) != true
                 if let preview = update.preview { state.preview = try ScrollingImageCodec.image(from: preview) }
+                // Sample the real viewport immediately after dismissing the frozen overlay.
+                if frozen { continue }
                 switch update.result {
-                case .needsManual:
+                case .needsManual(let reason):
                     misses += 1
                     if misses >= 2 || finishing {
                         stopAuto()
-                        state.warning = "没接上，请往回滚一点，或复制已有部分"
+                        state.warning = reason == .size ? "画面尺寸变化，请重新框选" : "没接上，请往回滚一点，或复制已有部分"
                     }
                 case .added, .duplicate:
                     if update.result == .added { state.notice = nil }
@@ -133,10 +156,9 @@ final class LiveScrollController: NSWindowController, NSWindowDelegate {
                     if misses > 0 { self.requested = nil; state.busy = false }
                     else { await export(requested); return }
                 }
-                if requested == nil { try await Task.sleep(for: .milliseconds(state.automatic ? 650 : 240)) }
-            } catch is CancellationError { return }
-            catch {
-                guard !closed else { return }
+                if requested == nil { try await Task.sleep(for: .milliseconds(state.automatic ? 550 : 120)) }
+            } catch {
+                guard !closed, !Task.isCancelled else { return }
                 stopAuto(); state.busy = false; requested = nil
                 state.warning = error.localizedDescription
                 state.stopped = true
@@ -167,36 +189,59 @@ final class LiveScrollController: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func stopAuto() {
-        state.automatic = false; autoTarget = nil; stationary = 0
+    private func stopAuto(_ notice: String? = nil) {
+        state.automatic = false
+        autoTarget = nil
+        state.notice = notice
     }
+
+    private func targetWindow(at point: CGPoint) -> Int? {
+        let top = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+        let id = top == border.windowNumber ? NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: top) : top
+        guard id > 0, NSApp.window(withWindowNumber: id) == nil else { return nil }
+        return id
+    }
+
     private func toggleAuto() {
         guard !state.busy, !state.stopped else { return }
         if state.automatic { stopAuto(); return }
+        guard state.warning == nil else { return }
         guard CGPreflightPostEventAccess() else {
             _ = CGRequestPostEventAccess()
             state.notice = "自动滚动需辅助功能权限，可直接手动滚动"
             return
         }
+        guard let target = LiveScrollTarget(mouse: NSEvent.mouseLocation, region: region,
+                                            bar: window?.frame ?? .null, windowAt: targetWindow) else {
+            state.notice = "请将鼠标放到蓝框内的正文上，按 A 重试"
+            return
+        }
+        autoTarget = target
         state.notice = nil
         state.automatic = true
     }
+
     private func scrollIfSafe(duplicate: Bool) {
-        let mouse = NSEvent.mouseLocation
-        if autoTarget == nil && (!region.contains(mouse) || window?.frame.contains(mouse) == true) { return }
-        let top = NSWindow.windowNumber(at: mouse, belowWindowWithWindowNumber: 0)
-        let target = top == border.windowNumber ? NSWindow.windowNumber(at: mouse, belowWindowWithWindowNumber: top) : top
-        guard region.contains(mouse), target > 0, target != window?.windowNumber, target != border.windowNumber,
-              autoTarget == nil || autoTarget == target, CGPreflightPostEventAccess(),
-              let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                                  wheel1: -Int32(max(1, min(600, region.height * 0.42))), wheel2: 0, wheel3: 0) else {
-            stopAuto(); return
+        guard CGPreflightPostEventAccess() else { stopAuto("请允许辅助功能，或手动滚动"); return }
+        guard var target = autoTarget else { stopAuto(); return }
+        let step = target.step(mouse: NSEvent.mouseLocation, region: region, bar: window?.frame ?? .null,
+                               duplicate: duplicate, windowAt: targetWindow)
+        switch step {
+        case .leftRegion: stopAuto("鼠标已离开，自动滚动已暂停")
+        case .changedWindow: stopAuto("目标窗口变化，自动滚动已暂停")
+        case .reachedEnd: stopAuto("页面已停止滚动，按回车复制")
+        case .noMovement: stopAuto("页面未移动，请把鼠标放到正文上按 A 重试")
+        case .scroll(let point):
+            guard let screen = NSScreen.screens.first,
+                  let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                      wheel1: -Int32(max(1, min(450, region.height * 0.32))), wheel2: 0, wheel3: 0) else {
+                stopAuto("无法发送滚动，请改用手动滚动"); return
+            }
+            autoTarget = target
+            wheel.flags = []
+            wheel.location = CGPoint(x: point.x, y: screen.frame.maxY - point.y)
+            wheel.post(tap: .cghidEventTap)
         }
-        stationary = autoTarget != nil && duplicate ? stationary + 1 : 0
-        if stationary >= 2 { stopAuto(); state.notice = "页面已停止滚动，按回车复制"; return }
-        autoTarget = target
-        wheel.location = CGPoint(x: mouse.x, y: NSScreen.screens[0].frame.maxY - mouse.y)
-        wheel.post(tap: .cghidEventTap)
     }
 }
 
@@ -204,11 +249,19 @@ final class LiveScrollController: NSWindowController, NSWindowDelegate {
 private final class ScrollBarState: ObservableObject {
     @Published var preview: NSImage?
     @Published var height = 0
+    @Published var mouseInside = false
     @Published var automatic = false
     @Published var warning: String?
     @Published var notice: String?
     @Published var busy = false
     @Published var stopped = false
+
+    var guidance: String {
+        if let warning { return warning }
+        if let notice { return notice }
+        if automatic { return "正在自动向下滚动" }
+        return mouseInside ? "向下滚动页面，回车复制" : "请把鼠标移到蓝框内再向下滚动"
+    }
 }
 
 private struct ScrollBar: View {
@@ -224,14 +277,14 @@ private struct ScrollBar: View {
             }.frame(width: 46, height: 60)
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(state.warning ?? state.notice ?? (state.automatic ? "鼠标留在选区内，自动向下滚动" : "在选区内向下滚动页面"))
+                    Text(state.guidance)
                         .font(.system(size: 12, weight: .medium)).foregroundStyle(state.warning == nil ? Color.white : .orange)
-                        .lineLimit(1).minimumScaleFactor(0.8).help(state.warning ?? "滚动时自动拼接，无需单击页面")
+                        .lineLimit(1).minimumScaleFactor(0.8).help(state.guidance)
                     Spacer(minLength: 3)
                     Text("\(state.height) px").monospacedDigit().foregroundStyle(.secondary).font(.caption)
                 }
                 HStack(spacing: 12) {
-                    Button(state.automatic ? "停止滚动" : "自动滚动", action: toggle).help("自动滚动 A").disabled(state.stopped || state.busy)
+                    Button(state.automatic ? "停止滚动" : "自动滚动", action: toggle).help("自动滚动 A").disabled(state.stopped || state.busy || state.warning != nil)
                     Button { finish(.editor) } label: { Image(systemName: "pencil") }.help("编辑长图").disabled(state.height == 0 || state.busy)
                     Button { finish(.save) } label: { Image(systemName: "square.and.arrow.down") }.help("保存长图 ⌘S").disabled(state.height == 0 || state.busy)
                     Spacer(minLength: 0)

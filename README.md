@@ -6,7 +6,7 @@
 
 ## 下载与自动更新
 
-**[下载 SnapWorkbench 0.3.2 通用 DMG](https://github.com/liuerwa/snap-workbench/releases/download/v0.3.2/SnapWorkbench-0.3.2-universal.dmg)** · [发布说明与 ZIP](https://github.com/liuerwa/snap-workbench/releases/tag/v0.3.2) · [使用指南](docs/USAGE.md)
+**[下载 SnapWorkbench 0.3.3 通用 DMG](https://github.com/liuerwa/snap-workbench/releases/download/v0.3.3/SnapWorkbench-0.3.3-universal.dmg)** · [发布说明与 ZIP](https://github.com/liuerwa/snap-workbench/releases/tag/v0.3.3) · [使用指南](docs/USAGE.md)
 
 公开下载无需登录。打开 DMG 后将应用拖入“应用程序”。已安装 0.2.2 或更高版本的用户可从菜单栏选择“检查更新…”。
 
