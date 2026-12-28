@@ -240,6 +240,14 @@ extension ScrollingTests {
         #expect(visible.contains(LiveScrollController.barFrame(region: visible, visible: visible)))
     }
 
+    // AppKit shares the main actor with unrelated test suites. Give each phase
+    // its own watchdog and never call finish before the expected capture arrived.
+    @MainActor private func waitForScrollPhase(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+        while !ready() && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(ready())
+    }
+
     @MainActor @Test func liveControllerStartsWithFrozenPixelsAndCopiesFinalViewportOnce() async throws {
         _ = NSApplication.shared
         let first = try ScrollingImageCodec.image(from: frame())
@@ -256,11 +264,10 @@ extension ScrollingTests {
         })
         defer { controller.close() }
         controller.startSampling()
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while samples == 0 && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForScrollPhase { samples > 0 }
         controller.finish(.copy)
         controller.finish(.editor)
-        while results.isEmpty && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForScrollPhase { !results.isEmpty }
         #expect(results.count == 1)
         let output = try #require(results.first)
         #expect(output.size == CGSize(width: 32, height: 90))
@@ -333,10 +340,9 @@ extension ScrollingTests {
         }, deliver: { image, _ in output = image })
         defer { controller.close() }
         controller.startSampling()
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while attempts < 3 && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForScrollPhase { attempts >= 3 }
         controller.finish(.copy)
-        while output == nil && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForScrollPhase { output != nil }
         #expect(attempts >= 3)
         #expect(try ScrollingImageCodec.pixels(from: #require(output?.bitmapCGImage)) == frame(height: 150))
     }
