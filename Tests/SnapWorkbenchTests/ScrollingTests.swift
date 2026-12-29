@@ -439,3 +439,141 @@ extension ScrollingTests {
         }
     }
 }
+
+extension ScrollingTests {
+    // A side panel starts animating after the first scroll. It changes pixels on
+    // every row, although the overlapping article in the center is still readable.
+    private func dynamicPage(_ offset: Int, tick: Int, tint: Int = 0) throws -> CGImage {
+        let source = try article(offset: offset)
+        var bytes = source.rgba
+        for y in 0..<source.height {
+            for x in 0..<source.width {
+                let i = (y * source.width + x) * 4
+                if x >= 172 {
+                    let value = UInt8((tick * 57 + y * 17 + x * 5) % 235)
+                    for c in 0..<3 { bytes[i + c] = value }
+                } else if tint > 0 {
+                    for c in 0..<3 { bytes[i + c] -= UInt8((y + x + c) % (tint + 1)) }
+                }
+            }
+        }
+        return try ScrollingImageCodec.cgImage(from: ScrollingPixels(width: source.width, height: source.height, rgba: bytes))
+    }
+
+    @Test func animationStartingMidCaptureDoesNotBreakTheArticleSeam() async throws {
+        let buffer = LiveScrollBuffer()
+        for (index, offset) in [0, 37, 88, 159, 172, 269, 337].enumerated() {
+            let cg = index < 2 ? try ScrollingImageCodec.cgImage(from: article(offset: offset)) : try dynamicPage(offset, tick: index)
+            let update = try await buffer.append(cg)
+            try #require(update.result == .added)
+            #expect(update.height == 280 + offset)
+        }
+        let output = try await buffer.pixels()
+        let expected = try article(offset: 0, height: 617)
+        let matches = (0..<617).allSatisfy { y in
+            let start = y * 224 * 4
+            let row = start..<(start + 172 * 4)
+            return output.rgba[row].elementsEqual(expected.rgba[row])
+        }
+        #expect(matches)
+    }
+
+    @Test func noisyPageCanRecoverFromGapWithoutAppendingMissingContent() async throws {
+        let buffer = LiveScrollBuffer()
+        _ = try await buffer.append(dynamicPage(0, tick: 0))
+        let moved = try await buffer.append(dynamicPage(81, tick: 1, tint: 4))
+        try #require(moved.height == 361)
+        let accepted = try await buffer.pixels()
+        for offset in [480, 515, 0] {
+            let rejected = try await buffer.append(dynamicPage(offset, tick: 2))
+            #expect(rejected.result != .added && rejected.height == 361)
+            #expect(try await buffer.pixels() == accepted)
+        }
+        let recovered = try await buffer.append(dynamicPage(155, tick: 3))
+        #expect(recovered.height == 435 && recovered.preview != nil)
+    }
+}
+
+extension ScrollingTests {
+    @Test func sidebarMotionAloneDoesNotAdvanceTheCapture() async throws {
+        let buffer = LiveScrollBuffer()
+        _ = try await buffer.append(dynamicPage(0, tick: 0))
+        let idle = try await buffer.append(dynamicPage(0, tick: 1))
+        #expect(idle.result == .duplicate && idle.height == 280)
+        #expect(try await buffer.append(dynamicPage(73, tick: 2)).height == 353)
+    }
+
+    @Test func twoIndependentlyMovingPanesHaveNoSafeSeam() throws {
+        let original = try frame(start: 60, width: 192)
+        let left = try frame(start: 113, width: 192)
+        for offset in [93, 28] {
+            let right = try frame(start: offset, width: 192)
+            var bytes = left.rgba
+            for y in 0..<120 {
+                let range = ((y * 192 + 96) * 4)..<((y + 1) * 192 * 4)
+                bytes[range] = right.rgba[range]
+            }
+            let split = try ScrollingPixels(width: 192, height: 120, rgba: bytes)
+            #expect(LiveScrollMotion.match(original, split) == nil)
+        }
+    }
+
+    @MainActor @Test func finishWaitsForTransientFrameToSettle() async throws {
+        _ = NSApplication.shared
+        let first = try ScrollingImageCodec.image(from: frame())
+        let second = try ScrollingImageCodec.image(from: frame(start: 35))
+        let transition = try ScrollingImageCodec.image(from: frame(seed: 600))
+        let last = try ScrollingImageCodec.image(from: frame(start: 72))
+        var controller: LiveScrollController?
+        var samples = 0
+        var output: NSImage?
+        controller = LiveScrollController(region: CGRect(x: 100, y: 100, width: 64, height: 120), first: first, capture: { _ in
+            samples += 1
+            if samples == 1 { controller?.finish(.copy); return second }
+            return samples == 2 ? transition : last
+        }, deliver: { image, _ in output = image })
+        defer { controller?.close(); controller = nil }
+        controller?.startSampling()
+        try await waitForScrollPhase { output != nil || samples > 6 }
+        let result = try #require(output?.bitmapCGImage)
+        #expect(try ScrollingImageCodec.pixels(from: result) == frame(height: 192))
+    }
+}
+
+extension ScrollingTests {
+    @Test func stationaryNavigationDoesNotVetoScrollingBodyOrDriveItAlone() async throws {
+        let fixed = try frame(width: 192)
+        func viewport(_ offset: Int, movingSidebar: Bool) throws -> CGImage {
+            var bytes = try frame(start: offset, width: 192).rgba
+            for y in 0..<120 {
+                let range = movingSidebar ? (64..<192) : (0..<64)
+                let row = ((y * 192 + range.lowerBound) * 4)..<((y * 192 + range.upperBound) * 4)
+                bytes[row] = fixed.rgba[row]
+            }
+            return try ScrollingImageCodec.cgImage(from: ScrollingPixels(width: 192, height: 120, rgba: bytes))
+        }
+        let buffer = LiveScrollBuffer()
+        _ = try await buffer.append(viewport(0, movingSidebar: false))
+        let sidebar = try await buffer.append(viewport(25, movingSidebar: true))
+        #expect(sidebar.height == 120 && sidebar.result != .added)
+        for offset in [12, 35, 82, 145] {
+            let update = try await buffer.append(viewport(offset, movingSidebar: false))
+            #expect(update.height == 120 + offset && update.result == .added)
+        }
+    }
+}
+
+extension ScrollingTests {
+    @Test func wheelPaceAdaptsToAccelerationAndTransientFailures() {
+        var pace = LiveScrollPace()
+        #expect(pace.nextStep(points: 500, viewportPixels: 1000, advanced: 0) == 80)
+        #expect(pace.nextStep(points: 500, viewportPixels: 1000, advanced: 320) == 40)
+        pace.pauseForRetry()
+        pace.pauseForRetry()
+        #expect(pace.nextStep(points: 500, viewportPixels: 1000, advanced: 24) == 20)
+        #expect(pace.nextStep(points: 500, viewportPixels: 1000, advanced: 90) == 25)
+        for _ in 0..<30 { _ = pace.nextStep(points: 500, viewportPixels: 1000, advanced: 50) }
+        #expect(pace.nextStep(points: 500, viewportPixels: 1000, advanced: 0) == 100)
+        #expect(pace.nextStep(points: 2000, viewportPixels: 2000, advanced: 0) == 300)
+    }
+}

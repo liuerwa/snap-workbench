@@ -23,16 +23,19 @@ final class LiveScrollController: NSWindowController, NSWindowDelegate {
     private var keys: Any?
     private var requested: CaptureOutput?
     private var closed = false
-    private var misses = 0
+    private var missedSince: ContinuousClock.Instant?
+    private var nextWheel: ContinuousClock.Instant?
+    private var wheelHeight = 0
+    private var viewportPixels = 0
+    private var pace = LiveScrollPace()
     private var autoTarget: LiveScrollTarget?
     private var first: NSImage?
 
-    init(region: CGRect, first: NSImage, capture: @escaping Capture = {
-        try await ScreenCaptureService.capture(region: $0, includeCursor: false)
-    }, deliver: @escaping (NSImage, CaptureOutput) -> Void) {
+    init(region: CGRect, first: NSImage, capture: Capture? = nil,
+         deliver: @escaping (NSImage, CaptureOutput) -> Void) {
         self.region = region
         self.first = first
-        self.capture = capture
+        self.capture = capture ?? ScreenCaptureService.liveCapture()
         self.deliver = deliver
         let screen = NSScreen.screens.first { $0.frame.contains(region) } ?? NSScreen.underMouse
         let bar = ScrollBarPanel(contentRect: Self.barFrame(region: region, visible: screen.visibleFrame),
@@ -109,6 +112,7 @@ final class LiveScrollController: NSWindowController, NSWindowDelegate {
         var failures = 0
         while !closed && !Task.isCancelled {
             // On Return sample the final viewport even if a previous grab was in flight.
+            let started = ContinuousClock.now
             let finishing = requested != nil
             let frozen = first != nil
             do {
@@ -138,25 +142,50 @@ final class LiveScrollController: NSWindowController, NSWindowDelegate {
                 state.mouseInside = region.contains(mouse) && window?.frame.contains(mouse) != true
                 if let preview = update.preview { state.preview = try ScrollingImageCodec.image(from: preview) }
                 // Sample the real viewport immediately after dismissing the frozen overlay.
-                if frozen { continue }
+                if frozen { viewportPixels = cg.height; continue }
                 switch update.result {
                 case .needsManual(let reason):
-                    misses += 1
-                    if misses >= 2 || finishing {
+                    // No more synthetic wheel events while a seam is uncertain.
+                    // Give transient layout/animation frames time to settle.
+                    let since = missedSince ?? .now
+                    missedSince = since
+                    if state.automatic { pace.pauseForRetry() }
+                    if reason == .size || since.duration(to: .now) >= .milliseconds(450) {
                         stopAuto()
-                        state.warning = reason == .size ? "画面尺寸变化，请重新框选" : "没接上，请往回滚一点，或复制已有部分"
+                        switch reason {
+                        case .size: state.warning = "画面尺寸变化，请重新框选"
+                        case .ambiguous: state.warning = "内容重复，请回滚到有明显区别的位置"
+                        case .texture: state.warning = "细节不足，请回滚到有文字或图片的位置"
+                        case .fixedBands, .noMatch: state.warning = "请慢慢回滚，直到预览恢复"
+                        }
+                    } else if since.duration(to: .now) >= .milliseconds(170) {
+                        state.notice = "正在重新匹配，请稍停一下"
                     }
                 case .added, .duplicate:
-                    if update.result == .added { state.notice = nil }
-                    misses = 0
+                    if missedSince != nil || update.result == .added { state.notice = nil }
+                    missedSince = nil
                     state.warning = nil
-                    if state.automatic && requested == nil { scrollIfSafe(duplicate: update.result == .duplicate) }
+                    // Sample during smooth scrolling too. Judge progress over a
+                    // complete wheel interval, not from the last pair of frames.
+                    if state.automatic && requested == nil {
+                        // Give delayed applications the full original 550 ms to respond.
+                        let unchanged = wheelHeight == update.height
+                        let extra: Duration = unchanged ? .milliseconds(285) : .zero
+                        if nextWheel.map({ started >= $0.advanced(by: extra) }) ?? true {
+                            scrollIfSafe(duplicate: unchanged)
+                        }
+                    }
                 }
                 if finishing, let requested {
-                    if misses > 0 { self.requested = nil; state.busy = false }
-                    else { await export(requested); return }
+                    if missedSince == nil { await export(requested); return }
+                    if state.warning != nil { self.requested = nil; state.busy = false }
                 }
-                if requested == nil { try await Task.sleep(for: .milliseconds(state.automatic ? 550 : 120)) }
+                if requested == nil || finishing {
+                    // Include the screenshot and matching time in the frame budget.
+                    let idle = update.result == .duplicate && !state.automatic
+                    let deadline = started.advanced(by: .milliseconds(idle ? 135 : 85))
+                    try await Task.sleep(until: max(deadline, ContinuousClock.now.advanced(by: .milliseconds(10))), clock: .continuous)
+                }
             } catch {
                 guard !closed, !Task.isCancelled else { return }
                 stopAuto(); state.busy = false; requested = nil
@@ -192,6 +221,9 @@ final class LiveScrollController: NSWindowController, NSWindowDelegate {
     private func stopAuto(_ notice: String? = nil) {
         state.automatic = false
         autoTarget = nil
+        nextWheel = nil
+        wheelHeight = 0
+        pace = LiveScrollPace()
         state.notice = notice
     }
 
@@ -232,14 +264,18 @@ final class LiveScrollController: NSWindowController, NSWindowDelegate {
         case .reachedEnd: stopAuto("页面已停止滚动，按回车复制")
         case .noMovement: stopAuto("页面未移动，请把鼠标放到正文上按 A 重试")
         case .scroll(let point):
+            let amount = pace.nextStep(points: region.height, viewportPixels: viewportPixels,
+                                       advanced: nextWheel == nil ? 0 : state.height - wheelHeight)
             guard let screen = NSScreen.screens.first,
                   let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                                      wheel1: -Int32(max(1, min(450, region.height * 0.32))), wheel2: 0, wheel3: 0) else {
+                                      wheel1: -amount, wheel2: 0, wheel3: 0) else {
                 stopAuto("无法发送滚动，请改用手动滚动"); return
             }
             autoTarget = target
             wheel.flags = []
             wheel.location = CGPoint(x: point.x, y: screen.frame.maxY - point.y)
+            wheelHeight = state.height
+            nextWheel = ContinuousClock.now.advanced(by: .milliseconds(265))
             wheel.post(tap: .cghidEventTap)
         }
     }

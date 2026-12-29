@@ -22,7 +22,7 @@ concurrency:
 jobs:
   release:
     if: github.repository == 'liuerwa/snap-workbench'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 60
     permissions:
       contents: write
@@ -110,7 +110,7 @@ jobs:
           ./scripts/swift.sh --version
           xcrun --show-sdk-version
       - name: Test
-        run: ./scripts/swift.sh test
+        run: ./scripts/swift.sh test --no-parallel
       - name: Test draft publication and anonymous download verification
         run: python3 scripts/test-publication.py
       - name: Build universal release app

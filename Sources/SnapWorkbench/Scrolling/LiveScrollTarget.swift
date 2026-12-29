@@ -50,3 +50,29 @@ struct LiveScrollTarget {
         return .scroll(point)
     }
 }
+
+/// Wheel input is expressed in points, but applications may accelerate it.
+/// Compare stitched pixels to viewport pixels so this works at any display scale.
+struct LiveScrollPace {
+    private var fraction = 0.16
+    private var recovering = false
+
+    mutating func pauseForRetry() {
+        guard !recovering else { return }
+        fraction = max(0.04, fraction / 2)
+        recovering = true
+    }
+
+    mutating func nextStep(points: CGFloat, viewportPixels: Int, advanced: Int) -> Int32 {
+        if !recovering && advanced > 0 && viewportPixels > 0 {
+            let progress = Double(advanced) / Double(viewportPixels)
+            if progress > 0.24 {
+                fraction = max(0.04, fraction * 0.16 / progress)
+            } else if progress < 0.14 {
+                fraction = min(0.20, fraction + 0.01)
+            }
+        }
+        recovering = false
+        return Int32(max(1, min(300, (points * fraction).rounded())))
+    }
+}

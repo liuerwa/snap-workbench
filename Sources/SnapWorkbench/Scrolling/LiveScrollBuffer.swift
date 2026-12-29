@@ -22,27 +22,13 @@ actor LiveScrollBuffer {
         let next = try ScrollingImageCodec.pixels(from: image, limits: limits)
         var start = 0, trim = 0
         if let last {
-            if last == next { return Update(result: .duplicate, height: height, preview: nil) }
-            let match = ScrollingPixelMatcher().match(last, next)
-            switch match {
-            case .duplicate, .unmatched:
-                // Thin text can fall between the matcher's samples. Also allow a
-                // changing scrollbar, but never infer motion from the scrollbar alone.
-                if let overlap = exactOverlap(last, next) {
-                    if overlap == next.height { return Update(result: .duplicate, height: height, preview: nil) }
-                    start = overlap
-                } else if let seam = articleSeam(last, next) {
-                    if seam.shift == 0 { return Update(result: .duplicate, height: height, preview: nil) }
-                    start = next.height - seam.shift - seam.footer
-                    trim = seam.footer
-                } else if case .unmatched(let reason) = match {
-                    return Update(result: .needsManual(reason), height: height, preview: nil)
-                } else {
-                    return Update(result: .duplicate, height: height, preview: nil)
-                }
-            case .aligned(let alignment):
-                start = alignment.header + alignment.overlap
-                trim = alignment.footer
+            switch match(last, next) {
+            case .unmatched(let reason):
+                return Update(result: .needsManual(reason), height: height, preview: nil)
+            case .aligned(let seam):
+                guard seam.shift > 0 else { return Update(result: .duplicate, height: height, preview: nil) }
+                trim = seam.footer
+                start = next.height - seam.shift - trim
             }
         }
         let newHeight = height - trim + next.height - start
@@ -59,6 +45,32 @@ actor LiveScrollBuffer {
         height = newHeight
         last = next
         return Update(result: .added, height: height, preview: ScrollingImageCodec.thumbnail(try pixels()))
+    }
+
+    private enum Match {
+        case aligned(LiveScrollMotion.Seam)
+        case unmatched(ScrollingMatchFailure)
+    }
+
+    private func match(_ last: ScrollingPixels, _ next: ScrollingPixels) -> Match {
+        if last == next { return .aligned(.init(shift: 0, footer: 0)) }
+        // Avoid the exhaustive offset scan on exact matches and broad consensus.
+        if let overlap = exactOverlap(last, next) {
+            return .aligned(.init(shift: next.height - overlap, footer: 0))
+        }
+        let motion = LiveScrollMotion.match(last, next)
+        if let motion, motion.shift > 0, motion.support >= 3 { return .aligned(motion) }
+
+        let dense = ScrollingPixelMatcher().match(last, next)
+        if case .aligned(let result) = dense {
+            let shift = next.height - result.header - result.overlap - result.footer
+            return .aligned(.init(shift: shift, footer: result.footer))
+        }
+        // Thin text can fall between samples. Verify full rows before using
+        // narrower evidence or reporting a duplicate.
+        if let seam = articleSeam(last, next) ?? motion { return .aligned(seam) }
+        if case .unmatched(let reason) = dense { return .unmatched(reason) }
+        return .aligned(.init(shift: 0, footer: 0))
     }
 
     private func exactOverlap(_ previous: ScrollingPixels, _ next: ScrollingPixels) -> Int? {
@@ -92,7 +104,7 @@ actor LiveScrollBuffer {
 
     /// Sticky headers and hover highlights can invalidate both the first anchor and
     /// a full overlap comparison. Vote with unique rows, then verify the overlap.
-    private func articleSeam(_ old: ScrollingPixels, _ new: ScrollingPixels) -> (shift: Int, footer: Int)? {
+    private func articleSeam(_ old: ScrollingPixels, _ new: ScrollingPixels) -> LiveScrollMotion.Seam? {
         let height = old.height, stride = old.width * 4, inset = min(24, old.width / 16) * 4
         guard old.width == new.width, height == new.height, old.width >= 8, height >= 48 else { return nil }
         func fingerprints(_ image: ScrollingPixels) -> [Int] {
@@ -106,11 +118,11 @@ actor LiveScrollBuffer {
         }
         let a = fingerprints(old), b = fingerprints(new)
         guard let first = a.indices.first(where: { a[$0] != b[$0] }),
-              let last = a.indices.last(where: { a[$0] != b[$0] }) else { return (0, 0) }
+              let last = a.indices.last(where: { a[$0] != b[$0] }) else { return .init(shift: 0, footer: 0) }
         // Moving the pointer from the selection to the toolbar can toggle one
         // link's hover state before the first wheel event. Keep the original frame.
         if last - first + 1 <= min(32, height / 10),
-           Set(a[..<first]).count >= 6, Set(a[(last + 1)...]).count >= 6 { return (0, 0) }
+           Set(a[..<first]).count >= 6, Set(a[(last + 1)...]).count >= 6 { return .init(shift: 0, footer: 0) }
         // Use the changing interior only; the suffix (including any blank padding)
         // is replaced with the corresponding pixels from the newest viewport.
         let top = first, bottom = last + 1
@@ -147,7 +159,7 @@ actor LiveScrollBuffer {
         }
         guard moving >= 6, lastMatch - firstMatch >= overlap / 3,
               errors <= overlap / 10, errors <= moving / 2 else { return nil }
-        return (shift, height - bottom)
+        return .init(shift: shift, footer: height - bottom)
     }
 
     func pixels() throws -> ScrollingPixels {

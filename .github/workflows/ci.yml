@@ -5,7 +5,7 @@ on:
   pull_request:
 jobs:
   build-and-test:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7.0.1
       # The macOS 26 SDK back-deploys AVAssetExportSession.export(to:as:isolation:).
@@ -34,7 +34,7 @@ jobs:
           ./scripts/swift.sh --version
           xcrun --show-sdk-version
       - name: Build and test
-        run: ./scripts/swift.sh test
+        run: ./scripts/swift.sh test --no-parallel
       - name: Test draft publication and anonymous download verification
         run: python3 scripts/test-publication.py
       - name: Test release signing and tamper rejection

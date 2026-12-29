@@ -1,5 +1,12 @@
 # SnapWorkbench 验证清单
 
+## 0.3.4 验证（2026-12-29）
+
+- 本地 `./scripts/swift.sh test --no-parallel`：12 个 suite、106 项测试通过。新增固定侧栏、动态侧栏、轻微色差、两个独立滚动区域、快速跳过后回滚、收尾时过渡帧和自动步长调节等回归测试。
+- 另用无头 Chrome 渲染本地 HTML，固定顶栏、侧栏和底栏，改变正文的垂直偏移。11 张 1600 × 1200 图像按不同步长接入，结果 1600 × 4056，正文区域逐行比对一次性渲染的参考图无差异。本机 Release 构建在这组样本上每次追加（不含首帧、截图和 PNG 解码）约 2.7–4.2 ms，调整匹配顺序前约 10–14 ms。不是对所有网页的性能保证。
+- 以上仅验证浏览器渲染的像素和控制器的模拟输入；真实窗口的屏幕采集、触控板惯性和辅助功能事件投递仍需在已授权的 Mac 上实测。
+- 交互与边界参考：[iShot 使用说明](https://apps.apple.com/cn/app/id1485844094)、[iShot 长截图常见问题](https://www.better365.cn/h-nd-17.html)、[CleanShot X 更新记录](https://cleanshot.com/changelog)。另参考 [ShareX 的公开实现](https://github.com/ShareX/ShareX/blob/develop/ShareX.ScreenCaptureLib/ScrollingCaptureManager.cs)对边缘干扰和采集耗时的处理。分区投票和步长反馈为本项目实现，不假设闭源产品的内部算法。
+
 ## 0.3.3 验证（2026-12-28）
 
 - 本地 `./scripts/swift.sh test`：12 个 suite、99 项测试通过。用带固定导航、底栏和悬停高亮的模拟页面复现了画面滚动后高度不变的问题，修复后验证连续多帧的高度、缩略图刷新、无高亮时的完整输出像素，以及倒滚和无关内容不误拼。
